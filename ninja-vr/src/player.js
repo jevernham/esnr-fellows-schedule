@@ -143,11 +143,13 @@ export class Player {
   watchPull(rig, hs, dt) {
     if (hs.length < 2) { this.pull = 0; return; }
     const vy = -(hs[0].vel.y + hs[1].vel.y) / 2, up = hs[0].vel.y > -.25 || hs[1].vel.y > -.25; this.pull = Math.max((this.pull || 0) * Math.exp(-dt * 5), vy);
+    // the launch uses the best forward speed of this swing, since the pull itself comes near the top of the arc
+    this.swing = Math.max((this.swing || 0) * Math.exp(-dt * .9), this.th.vz * 1.3);
     if (!rig.vertical && this.th.z < .1) return;
     if (this.pull > 1.25 && vy < this.pull * .55 && rig.l < rig.slots.length - 1) {
       const v = rig.vertical ? clamp(this.pull * .95, 1.5, 2.7) : clamp(this.pull * .9, 1.6, 2.5);
-      this.vel.y = v; if (rig.vertical) { this.vel.x = this.vel.z = 0; } else { this.vel.x = 0; this.vel.z = Math.min(this.vel.z, -.5) - .4; const n = rig.slots[rig.l + 1], c = rig.slots[rig.l]; const need = (n.z - c.z) / .56; this.vel.z = lerp(this.vel.z, need, clamp(this.diff.assist * .45, 0, .95)); }
-      rig.free = true; rig.t = 0; rig.maxL = rig.maxR = -1e9; this.pull = 0; this.base = V().copy(rig.node.position).sub(this.pos); this.hb = (hs[0].rel.y + hs[1].rel.y) / 2; this.tb = rig.node.rotation.z; this.th.vz = 0; this.ev('barup');
+      this.vel.y = v; if (rig.vertical) { this.vel.x = this.vel.z = 0; } else { this.vel.x = 0; this.vel.z = -Math.max(.5, this.swing || 0) - .35; const n = rig.slots[rig.l + 1], c = rig.slots[rig.l]; const need = (n.z - c.z) / .56; this.vel.z = lerp(this.vel.z, need, clamp(this.diff.assist * .45, 0, .95)); }
+      rig.free = true; this.swing = 0; rig.t = 0; rig.maxL = rig.maxR = -1e9; this.pull = 0; this.base = V().copy(rig.node.position).sub(this.pos); this.hb = (hs[0].rel.y + hs[1].rel.y) / 2; this.tb = rig.node.rotation.z; this.th.vz = 0; this.ev('barup');
     }
   }
   freeBar(rig, dt) {

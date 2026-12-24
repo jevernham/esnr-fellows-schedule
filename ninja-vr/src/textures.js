@@ -52,6 +52,7 @@ const defs = {
   rubber() { const g = fbm(128, 2, 31), a = fbm(4, 5, 32); return [(x, y, o) => { const u = (x * 16) % 1, v = (y * 16) % 1, d = Math.hypot(u - .5, v - .5), st = 1 - smooth(.26, .34, d); const m = a(x, y); o.h = st * .9 + g(x, y) * .5; o.c = .72 + m * .35 + st * .06; o.r = .85 + (m - .5) * .4 - st * .08; }, 2.2]; },
   vinyl() { const g = fbm(96, 3, 41), a = fbm(3, 5, 42); return [(x, y, o) => { const m = a(x, y); o.h = g(x, y) * .55 + m * 1.6; o.c = .9 + (m - .5) * .2; o.r = .8 + (m - .5) * .55; }, 1.5]; },
   wood() { const a = fbm(3, 4, 51), g = noiseGrid(256, 52), f = fbm(16, 4, 53); return [(x, y, o) => { const w = a(x, y) * 7, ring = .5 + .5 * Math.sin((x * 9 + w) * 6.283), gr = g(x, (y * .06) % 1), k = f(x, y); o.h = gr * .4 + ring * .15; o.c = .74 + ring * .13 + gr * .12 + (k - .5) * .1; o.tint = [1, .93 - ring * .04, .82 - ring * .08]; o.r = .75 + gr * .25; }, 1.1]; },
+  plaster() { const a = fbm(4, 6, 71), g = fbm(80, 2, 72), b = fbm(9, 3, 73); return [(x, y, o) => { const m = a(x, y); o.h = m * 1.1 + g(x, y) * .6; o.c = .86 + (m - .5) * .16 + (g(x, y) - .5) * .05 - smooth(.66, .8, b(x, y)) * .07; o.r = .88 - (m - .5) * .2; }, 1.2]; },
   concrete() { const a = fbm(4, 7, 61), g = fbm(96, 2, 62), p = noiseGrid(48, 63); return [(x, y, o) => { const m = a(x, y), pit = smooth(.86, .95, p(x, y)); o.h = m * 1.8 + g(x, y) * .5 - pit * .9; o.c = .62 + (m - .5) * .75 + (g(x, y) - .5) * .16 - pit * .15; o.r = .85 - (m - .5) * .7; }, 1.6]; },
   asphalt() { const a = fbm(4, 5, 71), g = fbm(128, 2, 72), s = noiseGrid(200, 73); return [(x, y, o) => { const m = a(x, y), k = g(x, y), st = smooth(.75, .95, s(x, y)); o.h = k * 1.8; o.c = .52 + (m - .5) * .45 + (k - .5) * .5 + st * .3; o.r = .92 - (m - .5) * .4; }, 2]; },
   sand() { const a = fbm(6, 6, 81), g = fbm(160, 2, 82); return [(x, y, o) => { const m = a(x, y); const rp = .5 + .5 * Math.sin((y * 14 + m * 3) * 6.283); o.h = m * 3 + rp * .7 + g(x, y) * .5; o.c = .82 + (m - .5) * .3 + (g(x, y) - .5) * .2; o.r = .95; }, 1.6]; },
@@ -69,7 +70,7 @@ export function texSet(name) {
 }
 export function waterNormals() {
   if (cache.water) return cache.water;
-  const a = fbm(4, 5, 111), b = fbm(7, 4, 112);
-  cache.water = build((x, y, o) => { const p = a(x, y), q = b(x, y); o.h = (1 - Math.abs(p - .5) * 2) * 2.4 + (1 - Math.abs(q - .5) * 2) * 1.2; }, 3).normalMap;
+  const a = fbm(5, 3, 111), b = fbm(13, 2, 112);
+  cache.water = build((x, y, o) => { const p = a(x, y), q = b(x, y); o.h = p * 5 + q * 2; }, 4).normalMap;
   return cache.water;
 }

@@ -15,6 +15,8 @@ const M = {
   wood: { tex: 'wood', color: 0xcfa674, metalness: 0, roughness: .75, uv: .55, ns: .6 },
   concrete: { tex: 'concrete', color: 0x8d8b88, metalness: 0, roughness: 1, uv: .28, ns: 1 },
   asphalt: { tex: 'asphalt', color: 0x4a4b50, metalness: 0, roughness: 1, uv: .45, ns: 1 },
+  wall: { tex: 'plaster', color: 0xe9e4da, metalness: 0, roughness: .95, uv: .22, ns: .7 },
+  epoxy: { tex: 'plaster', color: 0x8f9196, metalness: 0, roughness: .5, uv: .16, ns: .25 },
   sand: { tex: 'sand', color: 0xd3b388, metalness: 0, roughness: 1, uv: .3, ns: 1 },
   fabric: { tex: 'fabric', color: 0xffffff, metalness: 0, roughness: 1, uv: .8, ns: .7 },
   glow: { emissive: true },
@@ -44,7 +46,7 @@ export function patchBaked(m) {
       {
         float so = clamp(vBake.a * 1.35, 0.0, 1.0);
         reflectedLight.indirectDiffuse = vBake.rgb * material.diffuseColor;
-        reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * so + vBake.rgb * material.specularColor * 0.42 * material.roughness;
+        reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * so + vBake.rgb * material.specularColor * 0.3 * material.roughness;
         reflectedLight.directSpecular *= mix(0.4, 1.0, so);
       }`);
   };
@@ -166,16 +168,16 @@ export class Kit {
   rod(matName, a, b, r, c, seg = 10, caps = true) { const [m, l] = between(a, b); this.add(matName, tube(r, r, l, seg, caps, Math.max(1, Math.round(l / .8))), m, c); }
   // Aluminum box truss: four chords plus zig-zag lacing, like real stage truss.
   truss(a, b, s = .3, c = 0xffffff, matName = 'alu', roll = 0) {
-    const [m, l] = between(a, b); m.multiply(mat(0, 0, 0, 0, roll, 0)); this.push(m); const h = s / 2, r = Math.max(.016, s * .083), n = Math.max(1, Math.round(l / (s * 1.6))), sl = l / n;
-    for (const [x, z] of [[-h, -h], [h, -h], [h, h], [-h, h]]) this.add(matName, tube(r, r, l, 7, false, Math.max(1, Math.round(l / .9))), mat(x, 0, z), c);
+    const [m, l] = between(a, b); m.multiply(mat(0, 0, 0, 0, roll, 0)); this.push(m); const h = s / 2, r = Math.max(.016, s * .083), n = Math.max(1, Math.round(l / (s * 2))), sl = l / n;
+    for (const [x, z] of [[-h, -h], [h, -h], [h, h], [-h, h]]) this.add(matName, tube(r, r, l, 6, false, Math.max(1, Math.round(l / 1.3))), mat(x, 0, z), c);
     const C = [[-h, -h], [h, -h], [h, h], [-h, h]];
-    for (let f = 0; f < 4; f++) { const A = C[f], B = C[(f + 1) % 4]; for (let i = 0; i < n; i++) { const y0 = -l / 2 + i * sl, fl = i % 2 ? [B, A] : [A, B]; const [mm, ll] = between(V(fl[0][0], y0, fl[0][1]), V(fl[1][0], y0 + sl, fl[1][1])); this.add(matName, tube(r * .55, r * .55, ll, 5, false), mm, c); } }
-    for (const y of [-l / 2, l / 2]) for (let f = 0; f < 4; f++) { const A = C[f], B = C[(f + 1) % 4]; const [mm, ll] = between(V(A[0], y, A[1]), V(B[0], y, B[1])); this.add(matName, tube(r * .8, r * .8, ll, 6, false), mm, c); }
+    for (let f = 0; f < 4; f++) { const A = C[f], B = C[(f + 1) % 4]; for (let i = 0; i < n; i++) { const y0 = -l / 2 + i * sl, fl = i % 2 ? [B, A] : [A, B]; const [mm, ll] = between(V(fl[0][0], y0, fl[0][1]), V(fl[1][0], y0 + sl, fl[1][1])); this.add(matName, tube(r * .55, r * .55, ll, 4, false), mm, c); } }
+    for (const y of [-l / 2, l / 2]) for (let f = 0; f < 4; f++) { const A = C[f], B = C[(f + 1) % 4]; const [mm, ll] = between(V(A[0], y, A[1]), V(B[0], y, B[1])); this.add(matName, tube(r * .8, r * .8, ll, 4, false), mm, c); }
     this.pop();
   }
   light(o) { const p = o.p.clone().applyMatrix4(this.m); this.lights.push({ range: 8, i: 10, c: 0xffffff, ...o, p, d: o.d ? o.d.clone().transformDirection(this.m) : null }); }
   // LED strip: emissive geometry, soft halo and baked light in one go.
-  strip(a, b, c, { r = .018, light = 1, glow = 1, gain = 3 } = {}) {
+  strip(a, b, c, { r = .018, light = 1, glow = 1, gain = 1.7 } = {}) {
     const cc = col(c), [m, l] = between(a, b); this.add('glow', tube(r, r, l, 6, true), m, cc.clone().multiplyScalar(gain));
     if (glow) this.glows.push({ a: a.clone().applyMatrix4(this.m), b: b.clone().applyMatrix4(this.m), c: cc, w: .16 * glow });
     if (light) { const n = Math.max(1, Math.round(l / .8)); for (let i = 0; i < n; i++) this.light({ p: a.clone().lerp(b, (i + .5) / n), c, i: .55 * light * l / n, range: 4, noShadow: false }); }

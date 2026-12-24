@@ -18,14 +18,14 @@ void main(){
   float nv=max(dot(N,V),0.); float F=.02+.98*pow(1.-nv,5.);
   vec3 R=reflect(-V,N); R.y=abs(R.y)+.02;
   vec3 q=max((bMax-wp)/R,(bMin-wp)/R); float h=min(min(q.x,q.y),q.z); vec3 L=wp+R*h-probe;
-  vec3 refl=textureLod(tEnv,vec3(-L.x,L.yz),1.2+dist*.02).rgb*envI;
+  vec3 refl=textureLod(tEnv,vec3(-L.x,L.yz),min(.4+dist*.03,3.)).rgb*envI;
   vec3 T=refract(-V,N,.752); float pl=1.5/max(-T.y,.25); vec2 f=wp.xz+T.xz*pl;
   vec2 g=abs(fract(f/.3)-.5), aa=fwidth(f/.3)+.01; float line=max(smoothstep(.47-aa.x,.47+aa.x,g.x),smoothstep(.47-aa.y,.47+aa.y,g.y))*exp(-dist*.06);
-  vec2 cc=nm(f*.33+vec2(.02,.013)*t)+nm(f*.29-vec2(.017,.021)*t+.4); float ca=pow(max(0.,1.-length(cc)*.9),5.)*1.6;
+  vec2 wq=f+nm(f*.31+vec2(.013,.02)*t)*.55; float c1=nm(wq*.23+vec2(.011,-.016)*t).x, c2=nm(wq*.29-vec2(.014,.009)*t+.37).y; float ca=(pow(1.-min(abs(c1)*1.7,1.),4.)+pow(1.-min(abs(c2)*1.7,1.),4.))*.62*exp(-dist*.035);
   vec3 alb=mix(deep,deep*.55,line)*(1.+.12*sin(floor(f.x/.3)*12.9+floor(f.y/.3)*78.2));
   float zc=mod(f.y,3.2)-1.6; vec3 li=vec3(amb);
   float a1=1./(.35+(f.x+hw)*(f.x+hw)+zc*zc), a2=1./(.35+(f.x-hw)*(f.x-hw)+zc*zc);
-  li+=lampA*a1+lampB*a2; li*=.75+ca*1.5;
+  li+=lampA*a1+lampB*a2; li*=.8+ca*.6;
   vec3 refr=alb*li*exp(-pl*vec3(.62,.2,.13));
   vec3 c=mix(refr,refl,F);
   gl_FragColor=vec4(c,1.);
