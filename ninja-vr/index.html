@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ninja Ascent VR</title>
+<meta name="claude:search" content="A first-person ninja obstacle course game for VR headsets and desktop browsers. Swing, climb and jump through eight courses with a salmon ladder, cliffhanger, warped wall and a 75-foot rope climb, set at a gym, a sunset beach, downtown and a Las Vegas final.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23d81e2c'/><path d='M7 25C16 25 23 18 23 7' stroke='white' stroke-width='4' fill='none'/></svg>">
+<style>
+@font-face{font-family:Barlow;font-weight:500;src:url(vendor/barlow-condensed-latin-500-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:700;src:url(vendor/barlow-condensed-latin-700-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:800;src:url(vendor/barlow-condensed-latin-800-normal.woff2)}
+html,body{margin:0;height:100%;background:#07080b;color:#fff;overflow:hidden;font:500 17px/1.4 Barlow,"Arial Narrow",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#ui{pointer-events:none}#ui.on{pointer-events:auto}
+#boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#07080b;transition:opacity .5s;z-index:3}
+#boot h1{margin:0;font:800 clamp(44px,9vw,92px)/.9 Barlow,"Arial Narrow",sans-serif;text-transform:uppercase}
+#boot p{margin:0;opacity:.8}#bar{width:260px;height:4px;background:#2a2d35}#bar i{display:block;height:100%;width:4%;background:#d81e2c}
+#vr{position:fixed;right:22px;top:20px;z-index:2;font:700 21px/1 Barlow,"Arial Narrow",sans-serif;padding:15px 24px;border:0;border-radius:4px;background:#d81e2c;color:#fff;cursor:pointer}
+#vr[disabled]{background:#262a33;color:#aeb4c0;cursor:default}#vr:focus-visible{outline:3px solid #fff;outline-offset:3px}#vr.hide{display:none}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="gl"></canvas><canvas id="ui"></canvas>
+<button id="vr" class="hide">Enter VR</button>
+<div id="boot"><h1>Ninja Ascent</h1><p id="msg">Loading</p><div id="bar"><i></i></div></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
