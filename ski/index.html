@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fall Line VR</title>
+<meta name="claude:search" content="Fall Line VR is a first-person downhill skiing game that runs in the browser and in Quest headsets through WebXR. The player plants poles for sharp turns and leans for long carved arcs down one mountain with open slopes, tree glades, jumps, moguls, a powder bowl and a gully. Snowy alpine scenery in low sun, with keyboard and touch controls for flat screens.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12365c">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--navy:#12365c;--deep:#0c1c32;--red:#e8401c;--gold:#ffd08a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:#fff;font:400 19px/1.35 "Barlow Condensed","Arial Narrow",Arial,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#load{position:fixed;inset:0;z-index:5;display:grid;align-content:end;padding:clamp(20px,6vw,72px);background:linear-gradient(168deg,#2b6cb0 0 38%,#9cc4ea 38.2% 46%,#eef4fb 46.2%);color:var(--navy);transition:opacity .6s}
+#load.gone{opacity:0;pointer-events:none}
+#load h1{margin:0;font-size:clamp(64px,15vw,168px);line-height:.86;font-weight:800;color:var(--navy)}
+#load p{margin:14px 0 12px;font-size:22px;font-weight:500}
+#track{height:8px;background:#c6d8ec;border-radius:4px;overflow:hidden;max-width:560px}#bar{height:100%;background:var(--red);transform-origin:0 0;transform:scaleX(0)}
+#menu{position:fixed;inset:0 auto 0 0;width:min(430px,100%);padding:clamp(18px,4vh,40px) 26px;background:rgba(12,28,50,.86);display:flex;flex-direction:column;gap:14px;overflow:auto}
+#menu h2{margin:0;font-size:68px;line-height:.9;font-weight:800}#menu [data-sub]{margin:0;color:var(--gold);font-size:21px;font-weight:500}
+#menu [data-items]{display:grid;gap:7px}
+button{font:inherit;color:#fff;border:0;border-radius:8px;cursor:pointer}
+#menu button{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;padding:6px 16px;background:#1b3d64;font-size:20px;text-align:left}
+#menu button b{font-weight:500;color:var(--gold)}#menu button:hover{background:#2d5f96}#menu button.primary{background:var(--red);font-size:28px;font-weight:700;min-height:58px}#menu button.primary:hover{background:#ff5c36}
+#menu #vr{background:#fff;color:var(--navy);font-size:26px;font-weight:700;min-height:58px;justify-content:center}#menu #vr:hover{background:var(--gold)}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#vrnote{margin:0;color:#cfe0f4}
+#keys,#stats{margin:4px 0 0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px}#keys dt,#stats dt{color:var(--gold);font-weight:600}#keys dd,#stats dd{margin:0}#stats{font-size:24px}#stats:empty{display:none}
+#hint{position:fixed;left:18px;top:14px;color:#0c1c32;font-weight:600;background:rgba(255,255,255,.62);padding:4px 12px;border-radius:6px}
+#hud{position:fixed;right:14px;top:14px;width:min(360px,72vw);height:auto;pointer-events:none}
+#pads{position:fixed;inset:auto 0 0;padding:0 14px 20px;display:flex;justify-content:space-between;align-items:end;pointer-events:none;user-select:none;-webkit-user-select:none}#pads button{pointer-events:auto;min-width:78px;height:78px;border-radius:50%;background:rgba(18,54,92,.72);font-weight:600;touch-action:none}#pads div{display:flex;gap:10px}#pads div button{height:54px;min-width:64px;border-radius:12px}
+#fail{position:fixed;inset:0;z-index:9;background:var(--navy);display:grid;place-content:center;padding:30px;font-size:26px;text-align:center}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Ski run seen from the skier's eyes"></canvas>
+<div id="load"><h1>Fall Line</h1><p id="step" role="status">Loading</p><div id="track"><div id="bar"></div></div></div>
+<div id="overlay">
+  <section id="menu" hidden>
+    <h2 data-title>Fall Line</h2><p data-sub></p>
+    <button id="vr" type="button" hidden>Enter VR</button><p id="vrnote" hidden></p>
+    <div data-items></div>
+    <dl id="stats"></dl>
+    <dl id="keys"><dt>Q / E</dt><dd>Plant left or right pole, sharp turn</dd><dt>← →</dt><dd>Lean, long carved turn</dd><dt>↑</dt><dd>Pole push</dd><dt>↓</dt><dd>Snowplow</dd><dt>Shift</dt><dd>Tuck</dd><dt>Space</dt><dd>Pop off a lip</dd><dt>Esc</dt><dd>Pause</dd></dl>
+  </section>
+  <div id="hint" hidden>Q / E plant &nbsp; ← → lean &nbsp; Shift tuck &nbsp; ↓ brake &nbsp; Space pop &nbsp; Esc pause</div>
+  <div id="pads" hidden><button id="padL" type="button">Plant left</button><div><button id="padB" type="button">Brake</button><button id="padP" type="button">Pause</button></div><button id="padR" type="button">Plant right</button></div>
+</div>
+<div id="fail" hidden>This game needs WebGL 2, which this browser or device could not provide.</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

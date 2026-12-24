@@ -1,0 +1,1 @@
+{ "name": "fall-line-vr", "private": true, "type": "module", "scripts": { "test": "node test/physics.test.mjs && node test/input.test.mjs" } }
