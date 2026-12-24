@@ -1,0 +1,44 @@
+{
+ "wood": {
+  "map": "./assets/tex/wood_c.webp",
+  "normal": "./assets/tex/wood_n.webp",
+  "rough": "./assets/tex/wood_r.webp",
+  "source": "https://polyhaven.com/a/plywood"
+ },
+ "asphalt": {
+  "map": "./assets/tex/asphalt_c.webp",
+  "normal": "./assets/tex/asphalt_n.webp",
+  "rough": "./assets/tex/asphalt_r.webp",
+  "source": "https://polyhaven.com/a/asphalt_04"
+ },
+ "sand": {
+  "map": "./assets/tex/sand_c.webp",
+  "normal": "./assets/tex/sand_n.webp",
+  "rough": "./assets/tex/sand_r.webp",
+  "source": "https://polyhaven.com/a/aerial_beach_01"
+ },
+ "plaster": {
+  "map": "./assets/tex/plaster_c.webp",
+  "normal": "./assets/tex/plaster_n.webp",
+  "rough": "./assets/tex/plaster_r.webp",
+  "source": "https://polyhaven.com/a/painted_plaster_wall"
+ },
+ "vinyl": {
+  "map": "./assets/tex/vinyl_c.webp",
+  "normal": "./assets/tex/vinyl_n.webp",
+  "rough": "./assets/tex/vinyl_r.webp",
+  "source": "https://polyhaven.com/a/leather_white"
+ },
+ "fabric": {
+  "map": "./assets/tex/fabric_c.webp",
+  "normal": "./assets/tex/fabric_n.webp",
+  "rough": "./assets/tex/fabric_r.webp",
+  "source": "https://polyhaven.com/a/rough_linen"
+ },
+ "concrete": {
+  "map": "./assets/tex/concrete_c.webp",
+  "normal": "./assets/tex/concrete_n.webp",
+  "rough": "./assets/tex/concrete_r.webp",
+  "source": "https://polyhaven.com/a/gravel_concrete"
+ }
+}

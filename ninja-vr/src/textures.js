@@ -22,6 +22,7 @@ const cache = {};
 let photo = {};
 export async function loadPhotoManifest() {
   try { const r = await fetch('./assets/tex/manifest.json'); if (r.ok) photo = await r.json(); } catch { photo = {}; }
+  await Promise.all(Object.keys(photo).map(async k => { const p = photo[k]; try { const [m, n, r] = await Promise.all([p.map, p.normal, p.rough].map(u => tl.loadAsync(u))); cache[k] = { map: finish(m, true), normalMap: finish(n, false), roughnessMap: finish(r, false), scale: p.scale, gain: p.gain }; } catch { delete photo[k]; } })); // any scan that fails to load falls back to the generated texture
 }
 const tl = new THREE.TextureLoader();
 function finish(t, srgb) {
@@ -61,11 +62,6 @@ const defs = {
 };
 export function texSet(name) {
   if (cache[name]) return cache[name];
-  const p = photo[name];
-  if (p) {
-    const s = { map: finish(tl.load(p.map), true), normalMap: finish(tl.load(p.normal), false), roughnessMap: finish(tl.load(p.rough), false), scale: p.scale, gain: p.gain };
-    return cache[name] = s;
-  }
   const [fn, k] = defs[name](); return cache[name] = build(fn, k);
 }
 export function waterNormals() {
