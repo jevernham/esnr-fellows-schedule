@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Roundnet VR</title>
+<meta name="claude:search" content="A 2-on-2 roundnet (spikeball) game for Meta Quest headsets that runs in the browser. You serve, dig, set and spike a ball off a circular net on a beach court, with an AI partner and two AI opponents. Playable with a mouse too.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="2-on-2 roundnet for Meta Quest, in the browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23ffd21f'/><path d='M3 12q13 12 26 0' fill='none' stroke='%2310313d' stroke-width='3'/></svg>">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700&family=Passion+One&display=swap">
+<style>
+:root{--ink:#10313d;--ball:#ffd21f;--coral:#ff5a3c;--teal:#0f8f81;--foam:#f7fbf8}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#bfe0e6;color:var(--ink);font:500 16px/1.5 Figtree,"Segoe UI",sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+main{position:fixed;inset:0 auto 0 0;width:min(500px,100%);overflow-y:auto;background:var(--ink);color:var(--foam);padding:clamp(20px,4vh,40px) clamp(20px,4vw,40px)}
+h1{font:400 clamp(56px,9vh,84px)/.88 "Passion One","Arial Black",sans-serif;margin:0 0 12px;color:var(--ball)}
+p{margin:0 0 16px;max-width:44ch;text-wrap:pretty}
+.go{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0 10px}
+button{font:400 25px/1 "Passion One","Arial Black",sans-serif;border:0;border-radius:14px;min-height:58px;padding:8px 14px;cursor:pointer;color:var(--ink);background:var(--foam)}
+#vr{background:var(--ball)}
+button:hover:not(:disabled){filter:brightness(1.08)}
+button:disabled{opacity:.42;cursor:default}
+.novr #mouse{background:var(--ball)}.novr #vr{background:var(--foam)}
+:focus-visible,input:focus-visible+span{outline:3px solid #fff;outline-offset:2px}
+#note{font-size:15px;color:#bcd9dd;min-height:3em}
+fieldset{border:0;padding:0;margin:0 0 9px;display:flex;gap:6px;align-items:center}
+legend{float:left;width:106px;flex:none;font-weight:700;font-size:15px;padding:0}
+label{flex:1;position:relative}
+input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+label span{display:grid;place-items:center;min-height:44px;border-radius:10px;background:#1c4957;font-size:14px;font-weight:700;line-height:1.1;text-align:center;padding:2px 4px}
+input:hover+span{background:#2c6675}
+input:checked+span{background:var(--foam);color:var(--ink)}
+h2{font:400 28px/1 "Passion One",sans-serif;margin:26px 0 10px;color:var(--ball)}
+dl{margin:0;display:grid;gap:10px;font-size:15px}dt{font-weight:700}dd{margin:0;color:#cfe4e6}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+#back{pointer-events:auto;position:absolute;top:16px;left:16px;min-height:44px;font-size:20px}
+#say{position:absolute;top:11vh;left:50%;transform:translateX(-50%);font:400 44px/1 "Passion One",sans-serif;padding:10px 24px 12px;border-radius:14px;background:var(--ink);color:var(--ball);white-space:nowrap}
+#say:empty{display:none}#say[data-tone=good]{background:var(--teal);color:#fff}#say[data-tone=bad]{background:#d8412a;color:#fff}
+#help{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--foam);border-radius:12px;padding:8px 16px;font-size:15px;width:max-content;max-width:94vw;text-align:center}
+body:not([data-mode=menu]) main{display:none}
+body[data-mode=mouse] #hud{display:block}
+@media(max-width:900px){main{inset:auto 0 0 0;width:100%;height:66%;border-radius:24px 24px 0 0;padding-top:20px}h1{font-size:52px}legend{width:88px;font-size:14px}label span{font-size:13px}}
+</style>
+<script type="module" src="js/main.js"></script>
+</head>
+<body data-mode="menu" class="novr">
+<canvas id="view" aria-label="Beach roundnet court"></canvas>
+<main>
+  <h1>Roundnet VR</h1>
+  <p>Two on two, one net, 360 degrees. Your arms do the hitting. The game handles the sprinting, so you can play in a small room.</p>
+  <div class="go"><button id="vr" disabled>Enter VR</button><button id="mouse">Play with mouse</button></div>
+  <p id="note" role="status">Looking for a headset…</p>
+  <form id="opts"></form>
+  <h2>How to play in VR</h2>
+  <dl>
+    <div><dt>Serve</dt><dd>The ball sits in your off hand. Hold the trigger, swing up, let go to toss. Then hit it down onto the net with your other palm.</dd></div>
+    <div><dt>Rally</dt><dd>Your team has three touches, and you alternate with your partner. Bump the ball up to them, they set you, you spike it off the net.</dd></div>
+    <div><dt>Timing</dt><dd>A white ring marks your next contact. It closes onto the ball at the moment to hit.</dd></div>
+    <div><dt>Hands</dt><dd>Controllers act as open palms. Contact angle, swing speed and brush all count. Bare hands work, but fast swings track better with controllers.</dd></div>
+    <div><dt>Moving</dt><dd>Lean and step for real. Auto-step carries you to wide balls; the thumbstick walks. B or Y opens the menu.</dd></div>
+  </dl>
+</main>
+<div id="hud">
+  <button id="back">Menu</button>
+  <div id="say" role="status"></div>
+  <div id="help">Click when the ring closes. Left click passes, right click or space spikes. Aim with the cursor.</div>
+</div>
+</body>
+</html>
