@@ -1,0 +1,94 @@
+{
+ "shots": {
+  "metal": [
+   "metal0.mp3",
+   "metal1.mp3",
+   "metal2.mp3",
+   "metal3.mp3"
+  ],
+  "metalMid": [
+   "metalMid0.mp3",
+   "metalMid1.mp3",
+   "metalMid2.mp3"
+  ],
+  "clang": [
+   "clang0.mp3",
+   "clang1.mp3",
+   "clang2.mp3"
+  ],
+  "palm": [
+   "palm0.mp3",
+   "palm1.mp3",
+   "palm2.mp3",
+   "palm3.mp3"
+  ],
+  "slap": [
+   "slap0.mp3"
+  ],
+  "wood": [
+   "wood0.mp3",
+   "wood1.mp3",
+   "wood2.mp3",
+   "wood3.mp3"
+  ],
+  "cloth": [
+   "cloth0.mp3",
+   "cloth1.mp3",
+   "cloth2.mp3",
+   "cloth3.mp3"
+  ],
+  "land": [
+   "land0.mp3",
+   "land1.mp3",
+   "land2.mp3",
+   "land3.mp3"
+  ],
+  "thud": [
+   "thud0.mp3",
+   "thud1.mp3",
+   "thud2.mp3",
+   "thud3.mp3"
+  ],
+  "step": [
+   "step0.mp3",
+   "step1.mp3",
+   "step2.mp3",
+   "step3.mp3",
+   "step4.mp3"
+  ],
+  "splash": [
+   "splash0.mp3"
+  ],
+  "spray": [
+   "spray0.mp3",
+   "spray1.mp3"
+  ],
+  "swim": [
+   "swim0.mp3",
+   "swim1.mp3"
+  ],
+  "spring": [
+   "spring0.mp3"
+  ],
+  "wave": [
+   "wave0.mp3",
+   "wave1.mp3"
+  ],
+  "breath": [
+   "breath0.mp3",
+   "breath1.mp3"
+  ]
+ },
+ "loops": {
+  "crowd": [
+   "crowd.mp3",
+   0.2,
+   11.899999999999999
+  ],
+  "clap": [
+   "clap.mp3",
+   0.2,
+   11.6
+  ]
+ }
+}

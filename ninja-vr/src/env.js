@@ -1,3 +1,4 @@
+import { NearCrowd, DITHER } from './people.js';
 // Venues: sky, ground, stadium structure, crowd, skyline, light rigs and atmosphere.
 import * as THREE from 'three';
 import { V, rng, clamp, lerp } from './util.js';
@@ -118,23 +119,26 @@ function palms(g, C, r) {
 }
 export function mergeG(list) { let n = 0, m = 0; for (const g of list) { n += g.attributes.position.count; m += g.index.count; } const p = new Float32Array(n * 3), q = new Float32Array(n * 3), ix = new Uint32Array(m); let o = 0, k = 0; for (const g of list) { p.set(g.attributes.position.array, o * 3); q.set(g.attributes.normal.array, o * 3); for (let i = 0; i < g.index.count; i++) ix[k++] = g.index.array[i] + o; o += g.attributes.position.count; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(q, 3)); g.setIndex(new THREE.BufferAttribute(ix, 1)); return g; }
 // ---------- crowd impostors ----------
-export function makeCrowd(C, atlas) {
+export function makeCrowd(C, atlas, people) {
   const n = C.seats.length; if (!n || !atlas) return null; const r = rng(5), g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1.1, 2.2); q.translate(0, 1.1, 0); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); const p = new Float32Array(n * 4), a = new Float32Array(n * 4), venue = C.def.venue, v = VENUES[venue]; const A = venue === 'vegas' ? [new THREE.Color(1, .25, .22), new THREE.Color(.25, .45, 1)] : venue === 'city' ? [new THREE.Color(.25, .75, 1), new THREE.Color(1, .3, .8)] : [new THREE.Color(1, .62, .38), new THREE.Color(1, .7, .5)]; const tint = new Float32Array(n * 3);
   for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [C.seats[i], C.seats[j]] = [C.seats[j], C.seats[i]]; } // so a reduced crowd thins evenly
-  C.seats.forEach(([x, y, z, s], i) => { p.set([x, y, z, r() * 6.283], i * 4); a.set([Math.floor(r() * 32), .92 + r() * .14, r(), r() < .5 ? 1 : -1], i * 4); const c = A[s < 0 ? 0 : 1], w = venue === 'beach' ? .3 : .55, zone = .5 + .5 * Math.pow(.5 + .5 * Math.cos(z * .55 + s), 2), b = (venue === 'beach' ? .8 : .5) * zone * (.8 + r() * .4) * lerp(1, .6, clamp((Math.abs(x) - 7) / 8, 0, 1)); tint.set([lerp(1, c.r, w) * b, lerp(1, c.g, w) * b, lerp(1, c.b, w) * b], i * 3); });
-  g.setAttribute('ip', new THREE.InstancedBufferAttribute(p, 4)); g.setAttribute('ia', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('tint', new THREE.InstancedBufferAttribute(tint, 3)); g.instanceCount = n;
-  const m = new THREE.ShaderMaterial({ fog: true, alphaToCoverage: true, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: atlas }, t: { value: 0 }, hype: { value: .2 } }, vertexShader: `attribute vec4 ip,ia; attribute vec3 tint; uniform float t,hype; varying vec2 vUv; varying vec3 vT;
+  C.seats.forEach(([x, y, z, s], i) => { p.set([x, y, z, r() * 6.283], i * 4); a.set([Math.floor(r() * 32), .92 + r() * .14, r(), (r() < .5 || Math.abs(x) < 16) ? 1 : -1], i * 4); const c = A[s < 0 ? 0 : 1], w = venue === 'beach' ? .3 : .55, zone = .5 + .5 * Math.pow(.5 + .5 * Math.cos(z * .55 + s), 2), b = (venue === 'beach' ? .8 : .5) * zone * (.8 + r() * .4) * lerp(1, .6, clamp((Math.abs(x) - 7) / 8, 0, 1)); tint.set([lerp(1, c.r, w) * b, lerp(1, c.g, w) * b, lerp(1, c.b, w) * b], i * 3); });
+  g.setAttribute('ip', new THREE.InstancedBufferAttribute(p, 4)); g.setAttribute('ia', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('tint', new THREE.InstancedBufferAttribute(tint, 3)); const fade = new THREE.InstancedBufferAttribute(new Uint8Array(n), 1, true); fade.setUsage(THREE.DynamicDrawUsage); g.setAttribute('fade', fade); g.instanceCount = n;
+  const shared = { t: { value: 0 }, hype: { value: .2 }, mood: { value: 1 }, eye: { value: V(2.3, (C.def.y || 0) + 1.6, -C.len * .5) } }; // eye: head position, one value for both eyes
+  const m = new THREE.ShaderMaterial({ fog: true, alphaToCoverage: true, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: atlas }, ...shared }, vertexShader: `attribute vec4 ip,ia; attribute vec3 tint; attribute float fade; uniform float t,hype; uniform vec3 eye; varying vec2 vUv; varying vec3 vT; varying float vF;
 #include <fog_pars_vertex>
-void main(){ vec3 o=ip.xyz; vec3 d=cameraPosition-o; d.y=0.; d=normalize(d); vec3 r=vec3(d.z,0.,-d.x); float ph=ip.w; float b=abs(sin(t*(4.5+ia.z*2.)+ph))*hype*.16*step(.25,ia.z); float sw=sin(t*(1.1+ia.z)+ph)*(.02+hype*.05); vec3 w=o+r*(position.x*ia.w*ia.y+sw*position.y*.5)+vec3(0.,position.y*ia.y+b,0.); vec2 c=vec2(mod(ia.x,8.),floor(ia.x/8.)); vUv=(uv+c)/vec2(8.,4.); vT=tint*(1.+hype*.25*sin(t*3.+ph)); vec4 mvPosition=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*mvPosition;
+void main(){ vec3 o=ip.xyz; vec3 d=eye-o; vF=1.-fade; if(vF<=0.){ gl_Position=vec4(2.,2.,2.,1.); return; } d.y=0.; d=normalize(d); vec3 r=vec3(d.z,0.,-d.x); float ph=ip.w; float b=abs(sin(t*(4.5+ia.z*2.)+ph))*hype*.16*step(.25,ia.z); float sw=sin(t*(1.1+ia.z)+ph)*(.02+hype*.05); vec3 w=o+r*(position.x*ia.w*ia.y+sw*position.y*.5)+vec3(0.,position.y*ia.y+b,0.); vec2 c=vec2(mod(ia.x,8.),floor(ia.x/8.)); vUv=(uv+c)/vec2(8.,4.); vT=tint*(1.+hype*.25*sin(t*3.+ph)); vec4 mvPosition=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*mvPosition;
 #include <fog_vertex>
-}`, fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec3 vT;
+}`, fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec3 vT; varying float vF;
 #include <common>
+${DITHER}
 #include <fog_pars_fragment>
-void main(){ vec4 c=texture2D(map,vUv); float a=(c.a-.5)/max(fwidth(c.a),.0001)+.5; if(a<.05) discard; gl_FragColor=vec4(c.rgb*vT,clamp(a,0.,1.));
+void main(){ if(ign(gl_FragCoord.xy)<1.-vF) discard; vec4 c=texture2D(map,vUv); float a=(c.a-.5)/max(fwidth(c.a),.0001)+.5; if(a<.05) discard; gl_FragColor=vec4(c.rgb*vT,clamp(a,0.,1.));
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 #include <fog_fragment>
-}` }); const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.userData.tick = (t, h) => { m.uniforms.t.value = t; m.uniforms.hype.value = h; }; return mesh;
+}` }); const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; const near = people && new NearCrowd(people, { p, a, tint, fade }, shared), root = new THREE.Group(); root.add(mesh); if (near) root.add(near.group);
+  return { root, near, mesh, total: n, budget: 56, update(t, dt, h, mood, eye, fwd) { shared.t.value = t; shared.hype.value = h; shared.mood.value = mood; shared.eye.value.copy(eye); if (near) near.update(eye, fwd, dt, g.instanceCount, this.budget, 15); }, level(l) { g.instanceCount = Math.floor(n * (l < 2 ? 1 : .5)); this.budget = [56, 36, 20, 12][l]; }, dispose() { near?.dispose(); } };
 }
 // ---------- glow halos + haze beams (additive) ----------
 export function makeGlows(list, gain) {
