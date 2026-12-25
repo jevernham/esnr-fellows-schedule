@@ -1,8 +1,11 @@
 // The skier you see: skis, boots, gloves and poles.
 import * as THREE from '../vendor/three.module.min.js';
 import { mergeColored, xf } from './gfx.js';
+import { MOVES } from './tricks.js';
 
 export const POLE = 1.16;                           // grip to tip, metres
+export const COM = 0.95;                            // centre of mass above the skis; rotation in the air is about this point
+const ONE = new THREE.Vector3(1, 1, 1), E = new THREE.Euler(), NONE = [0, 0, 0, 0, 0, 0];
 const V = new THREE.Vector3(), F = new THREE.Vector3(), N = new THREE.Vector3(), R = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
 
 function skiGeometry() {
@@ -48,18 +51,28 @@ export class PlayerModel {
       const g = new THREE.Group(), m = new THREE.Mesh(mergeColored(parts), vm), sl = new THREE.Mesh(mergeColored([{ g: cy(0.064, 0.049, 0.44), c: '#24507f', m: xf(s * 0.034, 0.25, 0.225, 0.76) }]), vm); m.frustumCulled = sl.frustumCulled = false; g.add(m, sl); g.sleeve = sl; this.hands.push(g);
     }
   }
-  /** Place the skis on the snow under the skier. */
-  update(sk, dt) {
-    const k = 1 - Math.exp(-dt / (sk.grounded ? 0.05 : 0.5)); this.up.lerp(V.set(sk.n.x, sk.n.y, sk.n.z), k).normalize();
-    N.copy(this.up); F.set(Math.sin(sk.heading), 0, -Math.cos(sk.heading)); F.addScaledVector(N, -F.dot(N)).normalize(); R.crossVectors(F, N);
-    const sl = Math.sin(sk.lean), vf = sk.v.x * F.x + sk.v.z * F.z, wedge = sk.input.brake * (vf > -1 ? 1 : 0);
+  /** Place the skis: on the snow under the skier, or in the air around the body, turned by `rot`. */
+  update(sk, dt, rot) {
+    const tr = sk.tricks, fly = tr.active && rot; if (fly) this.up.lerp(V.set(0, 1, 0), 1 - Math.exp(-dt / 0.2)).normalize();
+    else { const k = 1 - Math.exp(-dt / (sk.grounded ? 0.05 : 0.5)); this.up.lerp(V.set(sk.n.x, sk.n.y, sk.n.z), k).normalize(); }
+    const yaw = sk.heading + (fly ? 0 : tr.revert); N.copy(this.up); F.set(Math.sin(yaw), 0, -Math.cos(yaw)); F.addScaledVector(N, -F.dot(N)).normalize(); R.crossVectors(F, N);
+    const sl = Math.sin(sk.lean) * (fly ? 0 : 1), vf = sk.v.x * F.x + sk.v.z * F.z, wedge = fly ? 0 : sk.input.brake * (vf > -1 ? 1 : 0);
+    const pose = fly && tr.pose ? MOVES[tr.pose] : null, w = pose ? tr.w * tr.w * (3 - 2 * tr.w) : 0;
     M.makeBasis(R, N, V.copy(F).negate()); const base = new THREE.Quaternion().setFromRotationMatrix(M);
     for (let i = 0; i < 2; i++) {
-      const s = i ? 1 : -1, w = 0.135 + 0.05 * Math.abs(sl) + wedge * 0.09, off = s * w - sl * 0.42, ahead = s * sl * 0.12;
-      const x = sk.p.x + R.x * off + F.x * ahead, z = sk.p.z + R.z * off + F.z * ahead, ground = Math.max(sk.t.meshAt(x, z), sk.t.heightAt(x, z));
-      const y = sk.grounded || sk.gap < 0.3 ? ground + Math.max(0, sk.gap) + 0.012 * (1 - sk.powder) : sk.p.y + R.y * off + F.y * ahead;
-      const g = this.skis[i]; Q.copy(base).multiply(new THREE.Quaternion().setFromAxisAngle(V.set(0, 1, 0), s * wedge * 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(Z, -sk.lean * 0.72 + Math.sign(sk.slip) * Math.min(0.3, Math.abs(sk.slip)) * 0.6 - s * wedge * -0.2));
-      g.matrix.compose(V.set(x, y, z), Q, R.clone().set(1, 1, 1)); g.matrixWorldNeedsUpdate = true; g.pos = { x, z };
+      const s = i ? 1 : -1, wd = 0.135 + 0.05 * Math.abs(sl) + wedge * 0.09, off = s * wd - sl * 0.42, ahead = s * sl * 0.12, g = this.skis[i];
+      let x, y, z;
+      if (fly) {
+        const o = pose?.[i ? 'r' : 'l'] ?? NONE, P = R.clone().multiplyScalar(off + o[0] * w).addScaledVector(N, o[1] * w).addScaledVector(F, -o[2] * w); P.y -= COM; P.applyQuaternion(rot); x = sk.p.x + P.x; y = sk.p.y + COM + P.y; z = sk.p.z + P.z;
+        Q.copy(rot).multiply(base).multiply(new THREE.Quaternion().setFromEuler(E.set(o[3] * w, o[4] * w, o[5] * w, 'YXZ')));
+      } else {
+        x = sk.p.x + R.x * off + F.x * ahead; z = sk.p.z + R.z * off + F.z * ahead; const ground = Math.max(sk.t.meshAt(x, z), sk.t.heightAt(x, z));
+        y = sk.grounded || sk.gap < 0.3 ? ground + Math.max(0, sk.gap) + 0.012 * (1 - sk.powder) : sk.p.y + R.y * off + F.y * ahead;
+        Q.copy(base).multiply(new THREE.Quaternion().setFromAxisAngle(V.set(0, 1, 0), s * wedge * 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(Z, -sk.lean * 0.72 + Math.sign(sk.slip) * Math.min(0.3, Math.abs(sk.slip)) * 0.6 - s * wedge * -0.2));
+      }
+      g.matrix.compose(V.set(x, y, z), Q, ONE); g.matrixWorldNeedsUpdate = true; g.pos = { x, y, z };
     }
   }
+  /** World position of the place a grab reaches for, or null if this hand is free. */
+  grabPoint(tr, hand, out) { const h = tr.active && tr.pose && MOVES[tr.pose].hand?.find((q) => q[0] === hand); return h ? out.set(...h[2]).applyMatrix4(this.skis[h[1]].matrix) : null; }
 }

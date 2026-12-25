@@ -8,16 +8,17 @@
 // Pivoting: a pole plant unweights the skis and rotates them across the direction of travel.
 //           Edge friction then bends the path and scrubs speed.
 import { clamp, lerp, smooth, wrapPi } from './noise.js';
+import { Tricks } from './tricks.js';
 
 export const G = 9.81, MASS = 80;
 export const SKI = { sidecut: 16, maxLean: 0.98 };
-const DT = 1 / 240;
+const DT = 1 / 240, BODY = 0.24;
 
 export class Skier {
-  constructor(terrain, obstacles) {
-    this.t = terrain; this.obs = obstacles;
+  constructor(terrain, obstacles, flex) {
+    this.t = terrain; this.obs = obstacles; this.flex = flex; this._nearFlex = [];
     this.p = { x: 0, y: 0, z: 0 }; this.v = { x: 0, y: 0, z: 0 }; this.n = { x: 0, y: 1, z: 0 };
-    this.input = { lean: 0, tuck: 0, brake: 0 };
+    this.input = { lean: 0, tuck: 0, brake: 0, trim: 0 }; this.free = false; this.tricks = new Tricks();
     this.events = []; this._near = []; this._acc = 0;
     this.reset(0, 0, 0);
   }
@@ -29,7 +30,7 @@ export class Skier {
     Object.assign(this.v, { x: fx * l, y: fy * l, z: fz * l });
     this.heading = heading; this.lean = 0; this.pivot = 0; this.pivotAge = 9; this.slip = 0; this.skid = 0;
     this.grounded = true; this.airTime = 0; this.gap = 0; this.load = 1; this.turnRate = 0; this.crashed = false;
-    this.takeoff = null; this.speed = speed; this.powder = 0; this.prePop = 0; this.events.length = 0;
+    this.takeoff = null; this.speed = speed; this._near.length = this._nearFlex.length = 0; this._ck = 5; const k = this.tricks; k.active = false; k.q = [0, 0, 0, 1]; k.pose = null; k.w = 0; k.wind = [0, 0, 0]; k.L = [0, 0, 0]; k.revert = 0; this.powder = 0; this.prePop = 0; this.events.length = 0;
   }
   emit(type, d) { this.events.push({ type, ...d }); }
 
@@ -100,12 +101,12 @@ export class Skier {
       }
       const load = clamp(-vn / dt / G, 0, 4);
       this.load += (load - this.load) * (1 - Math.exp(-dt / 0.05));
-      this.grounded = true; this.airTime = 0;
+      this.grounded = true; this.airTime = 0; if (this.free) this.tricks.windup(dt);
       this.snowForces(dt, clamp(this.load, 0.15, 2.5));
     } else {
       if (this.grounded) this.takeoff = { x: p.x, y: p.y, z: p.z, speed };
       this.grounded = false; this.airTime += dt; this.load *= 1 - dt * 12; this.skid *= 1 - dt * 10; this.slip *= 1 - dt * 6; this.powder *= 1 - dt * 8;
-      if (this.airTime > 0.15) this.heading += this.lean * 0.35 * dt;
+      if (this.free) this.tricks.step(this, dt); else if (this.airTime > 0.15) this.heading += this.lean * 0.35 * dt;
       this.turnRate = 0;
     }
     if (p.x > 184) { p.x = 184; v.x = Math.min(0, v.x); } else if (p.x < -184) { p.x = -184; v.x = Math.max(0, v.x); }
@@ -154,7 +155,7 @@ export class Skier {
     this.skid += ((Math.abs(dv) / dt > 1 && aslip > 0.08 ? Math.min(1, Math.abs(vr) / 6) : 0) - this.skid) * (1 - Math.exp(-dt / 0.06));
 
     // Along-ski resistance: glide friction, ploughing in soft snow, snowplough braking.
-    const mu = lerp(0.035, 0.06, pow) + input.brake * 0.55 + this.skid * 0.12;    // edges chatter and plough while skidding
+    const mu = lerp(0.035, 0.06, pow) + input.brake * 0.55 + input.trim + this.skid * 0.12;    // edges chatter and plough while skidding
     let res = mu * gN + pow * (0.055 * speed + 0.0012 * speed * speed) + 0.02 * al * gN;
     res = Math.min(res * dt, Math.abs(vf));
     vf -= Math.sign(vf) * res;
@@ -169,6 +170,7 @@ export class Skier {
     const travel = Math.atan2(this.v.x, -this.v.z), mis = Math.abs(wrapPi(travel - this.heading));
     // Impact normal to the snow: 9.5 m/s equals a flat drop of about 4.6 m. Powder forgives more.
     const limit = 9.5 + 2.5 * (1 - this.t.groomAt(this.p.x, this.p.z));
+    if (this.tricks.active) { const why = this.tricks.land(this, impact, limit + 2); if (why) this.crash(why, impact); else this.emit('land', { impact, air, dist, clean: true, trick: true }); return; }
     if (impact > limit || (mis > 1.0 && speed > 7)) { this.crash('landing', impact); return; }
     this.emit('land', { impact, air, dist, clean: impact < 5.5 && mis < 0.35 });
     if (impact > 5) { const k = 1 - 0.02 * (impact - 5); this.v.x *= k; this.v.z *= k; }
@@ -178,15 +180,35 @@ export class Skier {
 
   collide() {
     const { p, v } = this;
-    if (!this.obs) return;
-    if ((this._ck = (this._ck | 0) + 1) % 6 === 0 || !this._near.length) this.obs.near(p.x, p.z, this._near);
+    if ((this._ck = (this._ck | 0) + 1) % 6 === 0) { this.obs?.near(p.x, p.z, this._near); this.flex?.near(p.x, p.z, this._nearFlex); }
     for (const o of this._near) {
-      const dx = p.x - o.x, dz = p.z - o.z, R = o.r * (o.h ? 1 : 0.8) + 0.24, d2 = dx * dx + dz * dz;
-      if (d2 > R * R || p.y > o.y + (o.h || o.r * 0.9)) continue;
-      const d = Math.sqrt(d2) || 1e-3, nx = dx / d, nz = dz / d, vn = v.x * nx + v.z * nz;
-      if (vn < -4) { this.crash(o.h ? 'tree' : 'rock', -vn); return; }
-      p.x = o.x + nx * R; p.z = o.z + nz * R;
-      if (vn < 0) { v.x -= 1.2 * vn * nx; v.z -= 1.2 * vn * nz; this.emit('bump', { force: -vn }); }
+      const top = o.top ?? o.y + (o.h || o.r * 0.9); if (p.y > top || (o.bottom !== undefined && p.y + 1.6 < o.bottom)) continue;
+      const dx = p.x - o.x, dz = p.z - o.z; let nx, nz, depth;
+      if (o.hw === undefined) {
+        const R = o.r * (o.h ? 1 : 0.8) + BODY, d2 = dx * dx + dz * dz; if (d2 > R * R) continue;
+        const d = Math.sqrt(d2) || 1e-3; nx = dx / d; nz = dz / d; depth = R - d;
+      } else {                                         // oriented box, in its own frame
+        const c = Math.cos(o.ry), s = Math.sin(o.ry), lx = dx * c - dz * s, lz = dx * s + dz * c;
+        const cx = clamp(lx, -o.hw, o.hw), cz = clamp(lz, -o.hd, o.hd); let ex = lx - cx, ez = lz - cz, d = Math.hypot(ex, ez);
+        if (d > BODY) continue;
+        if (d > 1e-6) { ex /= d; ez /= d; depth = BODY - d; }
+        else if (o.hw - Math.abs(lx) < o.hd - Math.abs(lz)) { ex = Math.sign(lx) || 1; ez = 0; depth = o.hw - Math.abs(lx) + BODY; }
+        else { ex = 0; ez = Math.sign(lz) || 1; depth = o.hd - Math.abs(lz) + BODY; }
+        nx = ex * c + ez * s; nz = -ex * s + ez * c;
+      }
+      const vn = v.x * nx + v.z * nz;
+      if (vn < -4 && !o.net) { this.crash(o.type ?? (o.h ? 'tree' : 'rock'), -vn); return; }
+      p.x += nx * depth; p.z += nz * depth;
+      if (vn < 0) {
+        // Safety netting swallows the impact; hard things push back a little.
+        const e = o.net ? 1 : 1.2; v.x -= e * vn * nx; v.z -= e * vn * nz; if (o.net) { v.x *= 0.9; v.z *= 0.9; }
+        if (vn < -0.4) this.emit('bump', { force: -vn, x: p.x, z: p.z, kind: o.type ?? (o.h ? 'tree' : 'rock') });
+      }
+    }
+    // Hinged race gates and course markers bend out of the way for a small cost in speed.
+    for (const o of this._nearFlex) {
+      const dx = p.x - o.x, dz = p.z - o.z; if (dx * dx + dz * dz > 0.09 || p.y > o.y + o.h || o.e.cool > 0 || this.speed < 0.5) continue;
+      o.e.cool = 0.6; v.x *= 0.985; v.y *= 0.985; v.z *= 0.985; this.emit('flex', { e: o.e, x: o.x, z: o.z, y: o.y, dx: v.x / this.speed, dz: v.z / this.speed, speed: this.speed });
     }
   }
 }

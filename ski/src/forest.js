@@ -71,6 +71,17 @@ function treeGeometry(seed, slim, lod) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('ao', new THREE.Float32BufferAttribute(A, 1)); g.setIndex(I); return g;
 }
 
+// Levels cross over without a gap: the incoming one dissolves in fully before the outgoing one dissolves out.
+const FADE = /* glsl */`
+uniform vec3 uLod;                                 // eye x, outer radius, eye z
+/** Behind the skier the middle level gives way sooner. */
+float outerR(vec2 p){ return mix(uLod.y, uLod.y * 0.42, smoothstep(0.0, 40.0, p.y - uLod.z)); }
+float fadeIn(float d, float e, float w){ return smoothstep(e - w, e - w * 0.5, d); }
+float fadeOut(float d, float e, float w){ return 1.0 - smoothstep(e - w * 0.5, e, d); }
+`;
+const DISSOLVE = `float dissolve(float f){ float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); return clamp((f * 1.4 - 0.2 - n) * 5.0 + 0.5, 0.0, 1.0); }`;
+export const BAND0 = 9, LIST_MARGIN = 4.5;
+
 const TREE_LIGHT = /* glsl */`
 vec3 treeColor(vec4 tx, vec3 N, float ao, float u, float v, float tint, float hgt){
   vec3 alb = tx.rgb; float snow = smoothstep(0.30, 0.62, alb.b);
@@ -82,10 +93,10 @@ vec3 treeColor(vec4 tx, vec3 N, float ao, float u, float v, float tint, float hg
   return c;
 }`;
 
-function treeMaterial(tex, bake) {
+function treeMaterial(tex, bake, lod = 0) {
   return new THREE.ShaderMaterial({ side: THREE.DoubleSide, alphaToCoverage: !bake, toneMapped: !bake,
-    uniforms: { t: { value: tex }, uHaze: shared.uHaze, uTime: shared.uTime },
-    vertexShader: /* glsl */`attribute float ao; varying vec3 vN, vV; varying vec2 vU; varying vec3 vA; uniform float uTime;
+    uniforms: { t: { value: tex }, uHaze: shared.uHaze, uTime: shared.uTime, uLod: shared.uLod },
+    vertexShader: FADE + /* glsl */`varying float vF; attribute float ao; varying vec3 vN, vV; varying vec2 vU; varying vec3 vA; uniform float uTime;
       #ifdef USE_INSTANCING
       attribute float tint;
       #else
@@ -96,10 +107,16 @@ function treeMaterial(tex, bake) {
         m = m * instanceMatrix;
         #endif
         vec3 p = position; float sway = (p.y / ${REF}.0); sway *= sway; p.xz += sway * 0.10 * vec2(sin(uTime * 1.1 + m[3].x), cos(uTime * 0.9 + m[3].z)) + (uv.x >= 0.0 ? 0.012 * sin(uTime * 3.1 + position.x * 5.0 + position.z * 4.0) : 0.0);
-        vec4 w = m * vec4(p, 1.0); vN = normalize(mat3(m) * normal); vU = uv; vA = vec3(ao, tint, position.y / ${REF}.0); vV = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: GLSL_LIGHT + TREE_LIGHT + /* glsl */`uniform sampler2D t; uniform float uHaze; varying vec3 vN, vV, vA; varying vec2 vU;
+        vec4 w = m * vec4(p, 1.0); vN = normalize(mat3(m) * normal); vU = uv; vA = vec3(ao, tint, position.y / ${REF}.0); vV = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; vF = 1.0;
+        #ifdef USE_INSTANCING
+        vec2 c = m[3].xz; float ds = distance(c, uLod.xz), R1 = outerR(c), R0 = uLod.y * 0.35;
+        vF = ${lod ? 'fadeIn(ds, R0, 9.0) * fadeOut(ds, R1, 22.0)' : 'fadeOut(ds, R0, 9.0)'};
+        if (vF <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        #endif
+      }`,
+    fragmentShader: GLSL_LIGHT + TREE_LIGHT + DISSOLVE + /* glsl */`varying float vF; uniform sampler2D t; uniform float uHaze; varying vec3 vN, vV, vA; varying vec2 vU;
       void main(){ vec4 tx = texture2D(t, vec2(vU.x < -1.5 ? abs(fract(vU.x) * 2.0 - 1.0) * 0.6 + 0.2 : clamp(vU.x, 0.0, 1.0), vU.x < -1.5 ? abs(fract(vU.y) * 2.0 - 1.0) * 0.6 + 0.25 : vU.y)); float a = 1.0;
-        if (vU.x >= 0.0) { a = (tx.a - 0.42) / max(fwidth(tx.a), 0.0001) + 0.5; if (a < 0.06) discard; }
+        if (vU.x >= 0.0) { a = (tx.a - 0.42) / max(fwidth(tx.a), 0.0001) + 0.5; } if (vF < 1.0) a = min(a, 1.0) * dissolve(vF); if (a < 0.06) discard;
         vec3 c = treeColor(tx, normalize(vN), vA.x, vU.x, vU.y, vA.y, vA.z);
         ${bake ? 'gl_FragColor = vec4(enc(c), 1.0); }' : `gl_FragColor = vec4(applyHaze(c, vV, uHaze), clamp(a, 0.0, 1.0));${FRAG_END}}`}` });
 }
@@ -119,13 +136,13 @@ function bakeImpostors(renderer, geos, mat) {
 
 function impostorMaterial(tex, n) {
   return new THREE.ShaderMaterial({ alphaToCoverage: true, uniforms: { t: { value: tex }, uLod: shared.uLod, uHaze: shared.uHaze },
-    vertexShader: /* glsl */`attribute vec4 inst; attribute vec2 info; varying vec2 vU; varying vec3 vV; varying float vT; uniform vec3 uLod;
+    vertexShader: FADE + /* glsl */`varying float vF; attribute vec4 inst; attribute vec2 info; varying vec2 vU; varying vec3 vV; varying float vT;
       void main(){ vec3 b = inst.xyz; float s = inst.w / ${REF}.0; vec2 d = b.xz - cameraPosition.xz; vec2 r = normalize(vec2(-d.y, d.x));
         vec3 w = b + vec3(r.x, 0.0, r.y) * position.x * 3.2 * s * (info.y > 0.5 ? 1.0 : -1.0); w.y += (position.y * 12.8 - 0.2) * s;
         vV = w - cameraPosition; vT = fract(info.y * 7.31); vU = vec2((position.x * 0.5 + 0.5 + info.x) / ${n}.0, position.y);
-        gl_Position = distance(b.xz, uLod.xz) < uLod.y ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
-    fragmentShader: GLSL_LIGHT + /* glsl */`uniform sampler2D t; uniform float uHaze; varying vec2 vU; varying vec3 vV; varying float vT;
-      void main(){ vec4 c = texture2D(t, vU); float a = (c.a - 0.34) / max(fwidth(c.a), 0.001) + 0.5; if (a < 0.06) discard;
+        vF = fadeIn(distance(b.xz, uLod.xz), outerR(b.xz), 22.0); gl_Position = vF <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
+    fragmentShader: GLSL_LIGHT + DISSOLVE + /* glsl */`varying float vF; uniform sampler2D t; uniform float uHaze; varying vec2 vU; varying vec3 vV; varying float vT;
+      void main(){ vec4 c = texture2D(t, vU); float a = (c.a - 0.34) / max(fwidth(c.a), 0.001) + 0.5; if (vF < 1.0) a = min(a, 1.0) * dissolve(vF); if (a < 0.06) discard;
         vec3 k = dec(c.rgb / max(c.a, 0.25)) * mix(0.82, 1.08, vT); gl_FragColor = vec4(applyHaze(k, vV, uHaze), clamp(a, 0.0, 1.0));${FRAG_END}}`, side: THREE.DoubleSide });
 }
 
@@ -139,13 +156,13 @@ const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3
 
 export class Forest {
   constructor(renderer, trees, rocks, detail, vista) {
-    this.group = new THREE.Group(); this.trees = trees; this.quality = 1; this.last = new THREE.Vector3(1e9, 0, 0);
+    this.group = new THREE.Group(); this.trees = trees; this.quality = this.q = 1; this.last = new THREE.Vector3(1e9, 0, 0);
     const tex = boughTexture(), geos = [treeGeometry(11, true, 0), treeGeometry(23, false, 0)], mids = [treeGeometry(11, true, 1), treeGeometry(23, false, 1)];
     this.stats = geos.concat(mids).map((g) => g.index.count / 3);
-    const mat = treeMaterial(tex, false), bakeMat = treeMaterial(tex, true);
+    const mats = [treeMaterial(tex, false, 0), treeMaterial(tex, false, 1)], bakeMat = treeMaterial(tex, true);
     const atlas = bakeImpostors(renderer, geos, bakeMat); bakeMat.dispose(); this.atlas = atlas;
     this.pools = [...geos, ...mids].map((g, i) => {
-      const max = i < 2 ? 260 : 1100, m = new THREE.InstancedMesh(g, mat, max); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      const max = i < 2 ? 260 : 1100, m = new THREE.InstancedMesh(g, mats[i < 2 ? 0 : 1], max); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.tint = new THREE.InstancedBufferAttribute(new Float32Array(max), 1); g.setAttribute('tint', m.tint); m.renderOrder = i < 2 ? 1 : 2; this.group.add(m); return m;
     });
     // Bucket along the course for fast LOD queries.
@@ -174,17 +191,22 @@ export class Forest {
     this.addRocks(rocks, detail);
   }
 
+  /** Every frame: move the fade rings with the eye, and ease toward the target quality. */
+  track(x, z, dt) { this.q += Math.max(-dt * 0.12, Math.min(dt * 0.12, this.quality - this.q)); shared.uLod.value.set(x, 120 * this.q, z); }
+  /** A few times a second: refill the instance lists, with enough margin to cover travel in between. */
   update(x, z) {
-    if (Math.hypot(x - this.last.x, z - this.last.z) < 3) return;
-    const R0 = 42 * this.quality, R1 = 120 * this.quality; this.last.set(x, 0, z); shared.uLod.value.set(x, R1, z);
-    const n = [0, 0, 0, 0], b0 = Math.max(0, Math.floor((-z - R1) / 32)), b1 = Math.min(this.buckets.length - 1, Math.floor((-z + R1) / 32));
+    const R1 = shared.uLod.value.y || 120, R0 = R1 * 0.35, m = LIST_MARGIN;
+    if (Math.hypot(x - this.last.x, z - this.last.z) < 1.5 && Math.abs(R1 - this.last.y) < 2) return; this.last.set(x, R1, z);
+    const n = [0, 0, 0, 0], b0 = Math.max(0, Math.floor((-z - R1 - m) / 32)), b1 = Math.min(this.buckets.length - 1, Math.floor((-z + R1 + m) / 32));
+    const put = (t, p) => {
+      const pool = this.pools[p], i = n[p]; if (i >= pool.instanceMatrix.count) return; n[p]++;
+      const s = t.h / REF; M.compose(V.set(t.x, t.y - 0.12, t.z), Q.setFromAxisAngle(UP, t.rot), S3.set(s, s, s)); M.toArray(pool.instanceMatrix.array, i * 16); pool.tint.array[i] = t.tint;
+    };
     for (let b = b0; b <= b1; b++) for (const t of this.buckets[b]) {
-      const d = Math.hypot(t.x - x, t.z - z); if (d >= R1) continue;
-      if (t.z > z + 40) continue;                  // well behind the skier
-      const p = (d < R0 ? 0 : 2) + t.kind, pool = this.pools[p], i = n[p]; if (i >= pool.instanceMatrix.count) continue;
-      const s = t.h / REF; M.compose(V.set(t.x, t.y - 0.12, t.z), Q.setFromAxisAngle(UP, t.rot), S3.set(s, s, s)); M.toArray(pool.instanceMatrix.array, i * 16); pool.tint.array[i] = t.tint; n[p]++;
+      const d = Math.hypot(t.x - x, t.z - z), back = Math.max(0, Math.min(1, (t.z - z - m) / 40)), outer = R1 * (1 - 0.58 * back * back * (3 - 2 * back)) + m;
+      if (d < R0 + m) put(t, t.kind); if (d > R0 - BAND0 - m && d < outer) put(t, 2 + t.kind);
     }
-    this.pools.forEach((m, i) => { m.count = n[i]; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n[i] * 16); m.instanceMatrix.needsUpdate = true; m.tint.needsUpdate = true; });
+    this.pools.forEach((o, i) => { o.count = n[i]; o.instanceMatrix.clearUpdateRanges(); o.instanceMatrix.addUpdateRange(0, n[i] * 16); o.instanceMatrix.needsUpdate = true; o.tint.needsUpdate = true; });
   }
 
   addRocks(rocks, detail) {

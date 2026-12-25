@@ -40,10 +40,10 @@ export class MenuPanel extends CanvasPanel {
   constructor() { super(1400, 920, 2.1, 55, true); this.hot = -1; this.rects = []; this.ray = new THREE.Raycaster(); this.mesh.visible = false; }
   draw(model) {
     this.model = model; const c = this.x; c.clearRect(0, 0, 1400, 920); c.fillStyle = 'rgba(12,28,50,.93)'; rr(c, 0, 0, 1400, 920, 40); c.fill(); c.textBaseline = 'alphabetic'; c.textAlign = 'left';
-    c.fillStyle = '#fff'; c.font = `800 104px ${FONT}`; c.fillText(model.title, 60, 122); c.font = `500 40px ${FONT}`; c.fillStyle = '#ffd08a'; c.fillText(model.sub, 62, 176);
-    this.rects = []; let y = 214; model.items.forEach((it, i) => {
-      const h = it.primary ? 112 : 80, r = { x: 60, y, w: 640, h, i }; this.rects.push(r); const hot = this.hot === i; c.fillStyle = it.primary ? (hot ? '#ff7a4d' : '#e8401c') : hot ? '#2d5f96' : '#1b3d64'; rr(c, r.x, r.y, r.w, r.h, 16); c.fill();
-      c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.font = `${it.primary ? 700 : 500} ${it.primary ? 60 : 42}px ${FONT}`; c.fillText(it.label, r.x + 26, y + h / 2 + 3); if (it.value) { c.textAlign = 'right'; c.fillStyle = '#ffd08a'; c.fillText(it.value(), r.x + r.w - 26, y + h / 2 + 3); c.textAlign = 'left'; } c.textBaseline = 'alphabetic'; y += h + 13;
+    c.fillStyle = '#fff'; c.font = `800 104px ${FONT}`; c.fillText(model.title, 60, 122); c.font = `500 40px ${FONT}`; c.fillStyle = '#ffd08a'; c.fillText(model.sub, 62, 176, 640);
+    const row = Math.min(80, (920 - 214 - 122 - 24) / Math.max(1, model.items.length - 1) - 10); this.rects = []; let y = 214; model.items.forEach((it, i) => {
+      const h = it.primary ? 112 : row, r = { x: 60, y, w: 640, h, i }; this.rects.push(r); const hot = this.hot === i; c.fillStyle = it.primary ? (hot ? '#ff7a4d' : '#e8401c') : hot ? '#2d5f96' : '#1b3d64'; rr(c, r.x, r.y, r.w, r.h, 16); c.fill();
+      c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.font = `${it.primary ? 700 : 500} ${it.primary ? 60 : Math.min(42, row * 0.6)}px ${FONT}`; c.fillText(it.label, r.x + 26, y + h / 2 + 3); if (it.value) { c.textAlign = 'right'; c.fillStyle = '#ffd08a'; c.fillText(it.value(), r.x + r.w - 26, y + h / 2 + 3); c.textAlign = 'left'; } c.textBaseline = 'alphabetic'; y += h + 10;
     });
     let ty = 100; for (const [a, b] of model.help) { c.font = `700 40px ${FONT}`; c.fillStyle = '#ffb43a'; c.fillText(a, 760, ty); c.font = `400 34px ${FONT}`; c.fillStyle = '#e4eefa'; ty += 42; let line = ''; for (const w of b.split(' ')) { if (c.measureText(line + w).width > 580) { c.fillText(line, 760, ty); ty += 38; line = ''; } line += w + ' '; } c.fillText(line, 760, ty); ty += 58; }
     this.done();

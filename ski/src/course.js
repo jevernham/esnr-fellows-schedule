@@ -41,6 +41,25 @@ export const JUMPS = [
   { s: 2790, x: 0, len: 20, h: 3.0,  table: 30, land: 46, half: 9,   name: 'Finish jump' },
 ];
 
+// The freestyle run drops through the forest left of the open face: a straight, groomed line of kickers, two of them in side-by-side pairs.
+// deck: height kept across the table, so a step-down lands below its lip.
+export const FREE = { name: 'The Airline', x: -140, half: 24, s0: 112, start: 126, finish: 1256, s1: 1345 };
+export const FREE_JUMPS = [
+  { s: 185,  x: 0,  len: 12, h: 1.8, table: 10, land: 22, half: 8,   name: 'Warm-up' },
+  { s: 262,  x: 0,  len: 15, h: 2.8, table: 16, land: 28, half: 8,   name: 'Second gear' },
+  { s: 352,  x: -9, len: 14, h: 2.6, table: 14, land: 26, half: 5,   name: 'Twins, small side' },
+  { s: 352,  x: 9,  len: 17, h: 3.8, table: 22, land: 34, half: 5.5, name: 'Twins, big side' },
+  { s: 455,  x: 0,  len: 18, h: 4.2, table: 25, land: 36, half: 8,   name: 'Booter' },
+  { s: 560,  x: 0,  len: 14, h: 2.7, table: 13, land: 30, half: 8,   name: 'Step-down', deck: 0.25 },
+  { s: 655,  x: 0,  len: 18, h: 4.2, table: 25, land: 36, half: 8,   name: 'Second booter' },
+  { s: 755,  x: 0,  len: 14, h: 2.6, table: 12, land: 23, half: 8,   name: 'Double, first' },
+  { s: 830,  x: 0,  len: 14, h: 2.6, table: 12, land: 23, half: 8,   name: 'Double, second' },
+  { s: 920,  x: 0,  len: 19, h: 4.6, table: 27, land: 40, half: 8,   name: 'Long haul' },
+  { s: 1035, x: -9, len: 15, h: 3.0, table: 15, land: 28, half: 5,   name: 'Choice, small side' },
+  { s: 1035, x: 9,  len: 18, h: 4.2, table: 23, land: 36, half: 5.5, name: 'Choice, big side' },
+  { s: 1160, x: 0,  len: 21, h: 5.2, table: 31, land: 44, half: 9,   name: 'The Closer' },
+];
+
 // Rollers across the open face and natural steps in the woods.
 const ROLLERS = [{ s: 215, h: 1.5, w: 24 }, { s: 330, h: 1.8, w: 26 }, { s: 430, h: 1.4, w: 20 }, { s: 2690, h: 1.3, w: 26 }];
 const STEPS = [{ s: 1612, h: 3.6, w: 5 }, { s: 2425, h: 1.5, w: 4 }, { s: 2505, h: 1.9, w: 4.5 }, { s: 1790, h: 1.6, w: 6 }];
@@ -77,9 +96,19 @@ function jumpHeight(j, s, dx) {
   if (lat <= 0) return 0;
   let a;
   if (u <= 0) { const t = (u + j.len) / j.len; a = j.h * t * t; }
-  else if (u <= j.table) a = j.h * (1 - 0.1 * smooth(0, 1.5, u));
-  else a = j.h * 0.9 * (1 - smooth(0, j.land, u - j.table));
+  else if (u <= j.table) a = j.h * (1 - (1 - (j.deck ?? 0.9)) * smooth(0, j.deck ? 7 : 1.5, u));
+  else a = j.h * (j.deck ?? 0.9) * (1 - smooth(0, j.land, u - j.table));
   return a * lat;
+}
+
+/** Every kicker with its absolute lateral centre. */
+export const ALL_JUMPS = [...JUMPS.map((j) => ({ ...j, cx: j.x + centerX(j.s) })), ...FREE_JUMPS.map((j) => ({ ...j, cx: j.x + FREE.x }))];
+
+/** Take-off speed that carries a skier just past the knuckle of a freestyle jump. */
+export function jumpSpeed(T, j) {
+  const x = FREE.x + j.x, y0 = T.heightAt(x, -j.s), sl = Math.atan2(y0 - T.heightAt(x, -(j.s - 1.2)), 1.2), aim = j.table + j.land * 0.3;
+  for (let v = 8; v < 30; v += 0.25) { const vx = v * Math.cos(sl), vy = v * Math.sin(sl); for (let t = 0.1; t < 5; t += 0.02) { const u = vx * t; if (y0 + vy * t - 4.905 * t * t <= T.heightAt(x, -(j.s + u)) + 0.05 && u > 1) { if (u >= aim) return v; break; } } }
+  return 20;
 }
 
 /** Per-row constants, so the inner loop only does lateral work. */
@@ -91,6 +120,8 @@ export function rowParams(s) {
     pipe: smooth(1965, 2030, s) * (1 - smooth(2290, 2350, s)),
     glade: smooth(520, 570, s) * (1 - smooth(890, 930, s)),
     flat: Math.max(1 - smooth(20, 70, s), smooth(2930, 2970, s)),
+    free: smooth(FREE.s0 - 25, FREE.s0, s) * (1 - smooth(FREE.s1, FREE.s1 + 45, s)),
+    freeJumps: FREE_JUMPS.filter((j) => s >= j.s - j.len - 2 && s <= j.s + j.table + j.land + 2),
     jumps: JUMPS.filter((j) => s >= j.s - j.len - 2 && s <= j.s + j.table + j.land + 2),
   };
 }
@@ -126,7 +157,16 @@ export function evalTerrain(p, x) {
     h += c.h * smooth(-45, -4, u) * (1 - smooth(0, c.w, u)) * (0.75 + 0.4 * noise(x / 23 + 5, c.s * 2));
   }
   for (const j of p.jumps) h += jumpHeight(j, s, dx);
-  tmp.h = h; tmp.groom = groom;
+  let g2 = groom;
+  if (p.free > 0) {
+    const fd = Math.abs(x - FREE.x), m = p.free * (1 - smooth(FREE.half - 3, FREE.half + 13, fd));
+    if (m > 0) {
+      let f = p.base + 3.2 + 0.25 * noise(x / 40, s / 50) + 2.2 * smooth(FREE.half - 6, FREE.half + 13, fd);
+      for (const j of p.freeJumps) f += jumpHeight(j, s, x - FREE.x);
+      h += (f - h) * m; g2 = Math.max(groom, p.free * (1 - smooth(FREE.half - 3, FREE.half + 2, fd)));
+    }
+  }
+  tmp.h = h; tmp.groom = g2;
   return tmp;
 }
 
@@ -193,7 +233,7 @@ export function scatter(terrain) {
     if (n.y < 0.62) return;
     trees.push({ x, y, z: -s, h: scale, r: 0.16 + scale * 0.022, kind, rot: rnd() * 6.283, tint: rnd() });
   };
-  const cell = 5;
+  const cell = 5, inFree = (x, s, m) => s > FREE.s0 - 34 && s < FREE.s1 + 40 && Math.abs(x - FREE.x) < FREE.half + m;
   for (let s = 12; s < LENGTH - 6; s += cell) {
     const cx = centerX(s), half = blendAt(s, 'half'), zi = zoneIndexAt(s), z = ZONES[zi];
     for (let x = -HALF + 4; x < HALF - 4; x += cell) {
@@ -225,7 +265,9 @@ export function scatter(terrain) {
   }
   for (let i = 0; i < 70; i++) { const s = 1980 + rnd() * 330, side = rnd() < 0.5 ? -1 : 1; addRock(centerX(s) + side * (21 + rnd() * 10), s, 0.6 + rnd() * 1.5); }
   for (let i = 0; i < 90; i++) { const s = 80 + rnd() * 2800; addRock(centerX(s) + (rnd() < 0.5 ? -1 : 1) * (blendAt(s, 'half') + 8 + rnd() * 60), s, 0.5 + rnd() * 1.6); }
-  return { trees, rocks };
+  // The freestyle clearing is cut afterwards, so it leaves the rest of the forest exactly where it was.
+  const clear = (m) => (o) => !inFree(o.x, -o.z, m);
+  return { trees: trees.filter(clear(5)), rocks: rocks.filter(clear(6)) };
 }
 
 /** Slalom gates for the timed run: alternating sides, spaced for the expected speed. */
@@ -243,12 +285,15 @@ export function makeGates(terrain) {
   return gates;
 }
 
-/** Spatial hash of circular obstacles. */
+/** Spatial hash of obstacles. Circles have x, z, r, h; boxes add hw, hd, ry and keep r as a bounding radius. */
 export class Obstacles {
   constructor(items, cell = 8) {
     this.cell = cell; this.map = new Map();
     for (const it of items) {
-      const k = this.key(it.x, it.z); let a = this.map.get(k); if (!a) this.map.set(k, a = []); a.push(it);
+      const w = it.hw === undefined ? 0 : it.r;
+      for (let i = Math.floor((it.x - w) / cell); i <= Math.floor((it.x + w) / cell); i++) for (let j = Math.floor((-it.z - w) / cell); j <= Math.floor((-it.z + w) / cell); j++) {
+        const k = i * 4096 + j; let a = this.map.get(k); if (!a) this.map.set(k, a = []); a.push(it);
+      }
     }
   }
   key(x, z) { return Math.floor(x / this.cell) * 4096 + Math.floor(-z / this.cell); }

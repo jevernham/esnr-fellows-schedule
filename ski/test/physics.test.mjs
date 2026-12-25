@@ -85,4 +85,16 @@ for (const j of JUMPS) { // Ride each jump straight in from the approach and che
   ok('autopilot reaches the village', -sk.p.z >= FINISH_S, `${t.toFixed(0)} s, top ${(top * 3.6).toFixed(0)} km/h, crashes: ${crashes.join(' ') || 'none'}`);
   console.log('     ' + Object.keys(zt).map((k) => `${k} ${zt[k].toFixed(0)}s/${(zv[k] * 3.6).toFixed(0)}kmh`).join('  '));
 }
+{ // Solid objects, netting and hinged poles, on a plain 12 degree slope.
+  const a = 12 * Math.PI / 180, plane = { sample: (x, z, n) => { if (n) { n.x = 0; n.y = Math.cos(a); n.z = -Math.sin(a); } return z * Math.tan(a); }, heightAt: (x, z) => z * Math.tan(a), groomAt: () => 1 };
+  const go = (item, { x = 0, v = 12, flex = false, secs = 3 } = {}) => { const hash = new Obstacles([{ y: -6, ...item }]), sk = new Skier(plane, flex ? null : hash, flex ? hash : null); sk.reset(x, -5, 0, v); const ev = []; let into = 0; for (let i = 0; i < 72 * secs; i++) { sk.update(1 / 72); ev.push(...sk.events); sk.events.length = 0; if (item.hw) { const c = Math.cos(item.ry), s = Math.sin(item.ry), dx = sk.p.x - item.x, dz = sk.p.z - item.z; into = Math.max(into, Math.min(item.hw - Math.abs(dx * c - dz * s), item.hd - Math.abs(dx * s + dz * c))); } } return { sk, ev, into, crash: ev.find((e) => e.type === 'crash') }; };
+  const wall = { type: 'building', x: 0, z: -20, ry: 0.4, hw: 6, hd: 5, r: 7.8, h: 9, top: 5 };
+  { const r = go(wall); ok('riding into a building is a wipeout', r.crash?.reason === 'building' && r.into <= 0.01, `depth ${r.into.toFixed(2)}`); }
+  { const r = go(wall, { v: 1.5, secs: 8 }); ok('drifting into one stops or slides, never enters', r.into <= 0.01, `depth ${r.into.toFixed(2)}`); }
+  { const r = go(wall, { x: 9 }); ok('passing beside it is clear', !r.crash && !r.ev.some((e) => e.type === 'bump')); }
+  { const r = go({ type: 'sign', x: 0, z: -20, ry: 0, hw: 2.35, hd: 0.15, r: 2.36, h: 3.7, top: -0.5 }, { x: 2.2, v: 28 }); ok('a thin sign cannot be tunnelled through at 100 km/h', r.crash?.reason === 'sign'); }
+  { const r = go({ type: 'tower', x: 0.3, z: -20, r: 0.45, h: 14 }); ok('lift towers are solid', r.crash?.reason === 'tower'); }
+  { const r = go({ type: 'net', net: true, x: 0, z: -20, ry: 0, hw: 5, hd: 0.05, r: 5, h: 1.1, top: 2 }, { v: 18 }); ok('netting stops you without a wipeout', !r.crash && r.sk.p.z > -20.2 && r.ev.some((e) => e.type === 'bump')); }
+  { const e = { cool: 0 }, it = { x: 0.1, z: -20, r: 0, h: 1.8, y: -20 * Math.tan(a), e }, r = go(it, { flex: true }), f = go({ x: 50, z: -20, r: 0, h: 1.8, e: { cool: 0 } }, { flex: true }), loss = 1 - r.sk.speed / f.sk.speed; ok('a gate pole bends once and costs a little speed', r.ev.filter((q) => q.type === 'flex').length === 1 && loss > 0 && loss < 0.03, `${(loss * 100).toFixed(1)}%`); }
+}
 process.exit(fail ? 1 : 0);
