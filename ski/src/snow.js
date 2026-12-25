@@ -1,6 +1,7 @@
 // The run itself: chunked heightfield geometry plus baked normal and shadow maps.
 import * as THREE from '../vendor/three.module.min.js';
 import { NX, NS, HALF, LENGTH, WIDTH, ZONES, centerX, ALL_JUMPS } from './course.js';
+import { MOGULS, PW, PL, PSTEP, PNX, PNS, rowPhase } from './moguls.js';
 import { mulberry } from './noise.js';
 import { SHADOW_GLSL } from './shadow.js';
 import { GLSL_LIGHT, GLSL_NOISE, FRAG_END, SUN, shared } from './gfx.js';
@@ -55,6 +56,14 @@ function trackGeometry() {
   for (let i = 0; i < 12; i++) { const s = 90 + r() * 200; lane(s, s + 160 + r() * 100, (r() - 0.5) * 80, 3 + r() * 5, 9 + r() * 7, r() * 50); }
   for (let i = 0; i < 7; i++) lane(2640 + r() * 40, 2760, (r() - 0.5) * 60, 4 + r() * 4, 11 + r() * 6, r() * 50);
   for (let i = 0; i < 5; i++) lane(1340, 1600, (r() - 0.5) * 40, 2, 5, r() * 50);
+  // Ruts worn between the columns of moguls: the lines to ski.
+  for (const run of MOGULS) for (let j = -2; j <= 2; j++) for (const ski of [-0.13, 0.13]) {
+    if (Math.abs(j * run.C) > 5.6) continue; let n = 0; const base = pos.length / 3;
+    for (let s = run.start + 4; s < run.finish + 6; s += 0.4) {
+      const { ph, env } = rowPhase(run, s), x = run.x + j * run.C + env * Math.min(0.44, 0.21 * run.C) * Math.cos(Math.PI * (ph + j)) + ski, w = 0.2, f = env * (j ? 0.75 : 1);
+      pos.push((x - w) / HALF, s / LENGTH * 2 - 1, 0, (x + w) / HALF, s / LENGTH * 2 - 1, 0); uv.push(-1, 0, f, 1, 0, f); if (n++) { const a = base + (n - 2) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('sh', new THREE.Float32BufferAttribute(uv, 3)); g.setIndex(idx);
   return g;
@@ -92,6 +101,16 @@ async function stampProps(renderer, baker, group, hTex, shadow, W, L) {
 export async function bakeMaps(renderer, baker, T, trees, rocks, props, low, tick) {
   const hTex = new THREE.DataTexture(T.h, NX, NS, THREE.RedFormat, THREE.FloatType); hTex.needsUpdate = true;
   const gTex = new THREE.DataTexture(T.groomG, NX, NS, THREE.RedFormat, THREE.UnsignedByteType); gTex.unpackAlignment = 1; gTex.minFilter = gTex.magFilter = THREE.LinearFilter; gTex.needsUpdate = true;
+  // The mogul runs' finer grids, stacked in one texture, so that bumps shade and shadow at their real shape.
+  const all = new Float32Array(PNX * PNS * T.patches.length); T.patches.forEach((a, i) => all.set(a.h, i * PNX * PNS));
+  const pTex = new THREE.DataTexture(all, PNX, PNS * T.patches.length, THREE.RedFormat, THREE.FloatType); pTex.needsUpdate = true;
+  const fine = []; for (let k = 0; k < T.patches.length; k++) {
+    const t = baker.target(PNX, PNS, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+    await baker.pass(t, /* glsl */`uniform highp sampler2D tH; float H(ivec2 p){ return texelFetch(tH, clamp(p, ivec2(0), ivec2(${PNX - 1}, ${PNS - 1})) + ivec2(0, ${k * PNS}), 0).r; }
+      void main(){ ivec2 p = ivec2(gl_FragCoord.xy); float c = H(p), l = H(p-ivec2(1,0)), r = H(p+ivec2(1,0)), d = H(p-ivec2(0,1)), u = H(p+ivec2(0,1));
+        float cav = (H(p-ivec2(5,0)) + H(p+ivec2(5,0)) + H(p-ivec2(0,5)) + H(p+ivec2(0,5))) * 0.25 - c; vec3 n = normalize(vec3(l - r, ${2 * PSTEP}, u - d));
+        gl_FragColor = vec4(n.x, n.z, 0.34, clamp(1.0 - cav * 1.7, 0.35, 1.15)); }`, { tH: { value: pTex } }); fine.push(t.texture);
+  }
   const normal = baker.target(NX, NS, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
   await baker.pass(normal, /* glsl */`uniform highp sampler2D tH; uniform sampler2D tG;
     float H(ivec2 p){ return texelFetch(tH, clamp(p, ivec2(0), ivec2(${NX - 1}, ${NS - 1})), 0).r; }
@@ -102,13 +121,18 @@ export async function bakeMaps(renderer, baker, T, trees, rocks, props, low, tic
 
   const W = low ? 1024 : 2048, L = low ? 4096 : 8192;
   const shadow = baker.target(W, L, { format: THREE.RGFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: low ? 2 : 8 });
-  await baker.pass(shadow, /* glsl */`uniform highp sampler2D tH;
-    float H(vec2 p){ p = clamp(p, vec2(0.0), vec2(${NX - 2}.0, ${NS - 2}.0)); ivec2 i = ivec2(p); vec2 f = fract(p);
+  const px = T.patches[0].x0 + HALF, inside = T.patches.map((a, k) => `if (p.y > ${a.s0 + 0.5} && p.y < ${a.s0 + PL - 0.5}) return Q(vec2(p.x - ${px}.0, p.y - ${a.s0}.0) / ${PSTEP}, ${k * PNS});`).join('\n        ');
+  await baker.pass(shadow, /* glsl */`uniform highp sampler2D tH, tP;
+    float Q(vec2 p, int o){ ivec2 i = ivec2(p) + ivec2(0, o); vec2 f = fract(p); return mix(mix(texelFetch(tP,i,0).r, texelFetch(tP,i+ivec2(1,0),0).r, f.x), mix(texelFetch(tP,i+ivec2(0,1),0).r, texelFetch(tP,i+ivec2(1,1),0).r, f.x), f.y); }
+    float H(vec2 p){
+      if (p.x > ${px + 0.5} && p.x < ${px + PW - 0.5}) {
+        ${inside} }
+      p = clamp(p, vec2(0.0), vec2(${NX - 2}.0, ${NS - 2}.0)); ivec2 i = ivec2(p); vec2 f = fract(p);
       return mix(mix(texelFetch(tH,i,0).r, texelFetch(tH,i+ivec2(1,0),0).r, f.x), mix(texelFetch(tH,i+ivec2(0,1),0).r, texelFetch(tH,i+ivec2(1,1),0).r, f.x), f.y); }
     void main(){ vec2 p = vUv * vec2(${WIDTH}.0, ${LENGTH}.0); vec2 dir = vec2(SUN.x, -SUN.z); float hl = length(dir), tn = SUN.y / hl; dir /= hl;
       float h0 = H(p) + 0.06, sh = 1.0, t = 0.8;
       for (int i = 0; i < ${low ? 16 : 26}; i++) { float d = h0 + t * tn - H(p + dir * t); sh = min(sh, 0.5 + d / (0.10 * t + 0.12) * 0.5); if (sh < 0.0) break; t *= 1.2; }
-      gl_FragColor = vec4(smoothstep(0.0, 1.0, sh), 1.0, 0.0, 1.0); }`, { tH: { value: hTex } }, 16, tick);
+      gl_FragColor = vec4(smoothstep(0.0, 1.0, sh), 1.0, 0.0, 1.0); }`, { tH: { value: hTex }, tP: { value: pTex } }, 16, tick);
 
   const mat = (frag) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, transparent: true,
     blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
@@ -126,19 +150,21 @@ export async function bakeMaps(renderer, baker, T, trees, rocks, props, low, tic
   const auto = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(shadow); renderer.render(sc, baker.cam); renderer.setRenderTarget(null); renderer.autoClear = auto;
   m1.geometry.dispose(); m2.geometry.dispose(); m1.material.dispose(); m2.material.dispose();
   await stampProps(renderer, baker, props.group, hTex, shadow, W, L);
-  return { normal: normal.texture, shadow: shadow.texture, height: hTex };
+  pTex.dispose(); return { fine, normal: normal.texture, shadow: shadow.texture, height: hTex };
 }
 
-export function snowMaterial(maps, detail, skier) {
+/** `patch` picks one mogul run's fine normal map instead of the mountain's. */
+export function snowMaterial(maps, detail, skier, patch) {
+  const uv = patch ? `((q - vec2(${patch.x0 + HALF}.0, ${patch.s0}.0)) / ${PSTEP} + 0.5) / vec2(${PNX}.0, ${PNS}.0)` : `(q + 0.5) / vec2(${NX}.0, ${NS}.0)`;
   return new THREE.ShaderMaterial({
-    uniforms: { tN: { value: maps.normal }, tS: { value: maps.shadow }, tD: { value: detail }, uHaze: shared.uHaze, ...skier },
+    uniforms: { tN: { value: patch ? maps.fine[patch.run.k] : maps.normal }, tS: { value: maps.shadow }, tD: { value: detail }, uHaze: shared.uHaze, ...skier },
     vertexShader: /* glsl */`varying vec3 vW, vL; uniform mat4 uShM; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = (uShM * w).xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: GLSL_LIGHT + SHADOW_GLSL + /* glsl */`
       uniform sampler2D tN, tS, tD; uniform float uHaze; varying vec3 vW;
       float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       void main(){
         vec2 q = vec2(vW.x + ${HALF}.0, -vW.z);
-        vec4 t = texture2D(tN, (q + 0.5) / vec2(${NX}.0, ${NS}.0));
+        vec4 t = texture2D(tN, ${uv});
         vec4 bake = texture2D(tS, q / vec2(${WIDTH}.0, ${LENGTH}.0));
         vec3 N = vec3(t.x, sqrt(max(0.02, 1.0 - t.x * t.x - t.y * t.y)), t.y);
         vec3 V = vW - cameraPosition; float dist = length(V); V /= dist;
@@ -155,7 +181,7 @@ export function snowMaterial(maps, detail, skier) {
         // Baked tracks: shade by the slope of the groove.
         float tr = 1.0 - bake.g;
         N = normalize(N + vec3(dn.x, 0.0, -dn.y));
-        vec3 Ns = normalize(vec3(N.x * 1.35, N.y, N.z * 1.15));       // slight relief boost for lighting only
+        vec3 Ns = normalize(vec3(N.x * ${patch ? '1.7' : '1.35'}, N.y, N.z * ${patch ? '1.4' : '1.15'}));       // slight relief boost for lighting only
 
         float occ = dist < 40.0 ? skierSky(vW.xz) : 0.0;
         float ndl = dot(Ns, SUN), sh = bake.r * skierSun() * (1.0 - 0.85 * occ);
@@ -164,7 +190,7 @@ export function snowMaterial(maps, detail, skier) {
         vec3 alb = mix(vec3(0.93, 0.945, 0.965), vec3(0.90, 0.92, 0.95), groom) * (0.97 + 0.06 * (d1.z - 0.5));
 
         // Rock shows through where the snow cannot hold.
-        float steep = smoothstep(0.70, 0.60, N.y + (d1.z - 0.5) * 0.16);
+        ${patch ? '// Skis scrape the troughs to hard blue snow and leave the tops chalky.\n        alb *= mix(vec3(0.70, 0.80, 0.94), vec3(1.0), smoothstep(0.45, 1.0, t.w)) * mix(vec3(1.0), vec3(0.80, 0.87, 0.96), tr); float steep = 0.0;' : 'float steep = smoothstep(0.70, 0.60, N.y + (d1.z - 0.5) * 0.16);'}
         if (steep > 0.0) { vec3 rk = mix(vec3(0.15, 0.135, 0.13), vec3(0.34, 0.31, 0.29), texture2D(tD, vec2(q.x + q.y, vW.y * 2.2) * 0.09).z); alb = mix(alb, rk, steep); }
 
         vec3 sky = SKY_COL * (0.62 + 0.38 * N.y) + BOUNCE * 0.28 * (1.0 - N.y);
@@ -193,6 +219,16 @@ export class SnowField {
     // Far rows are drawn as one mesh each, which cuts draw calls to a quarter.
     this.rows = Array.from({ length: CZ }, (_, cz) => { const m = new THREE.Mesh(undefined, material); m.position.set(-HALF, 0, -cz * CH); m.matrixAutoUpdate = false; m.updateMatrix(); m.updateMatrixWorld(); m.visible = false; this.group.add(m); return m; });
   }
+  /** The mogul runs as 24 m tiles at 25 cm, with the mountain's own surface lowered out of the way beneath them. */
+  addTiles(materials) {
+    this.tiles = []; this.T.patches.forEach((a, k) => { for (let j = 0; j < PL / PW; j++) { const m = new THREE.Mesh(undefined, materials[k]); m.position.set(a.x0, 0.01, -a.s0 - j * PW); m.matrixAutoUpdate = false; m.updateMatrix(); m.updateMatrixWorld(); m.visible = false; this.group.add(m); this.tiles.push({ m, a, j, lod: -1, geo: [0, 1, 2].map((l) => this.tile(a, j, l)) }); } });
+  }
+  tile(a, j, l) {
+    const st = LODS[l], n = (PNX - 1) / st, w = n + 1, ring = this.ring(n), pos = new Float32Array((w * w + ring.length) * 3); let v = 0, lo = 1e9, hi = -1e9;
+    for (let q = 0; q <= n; q++) for (let i = 0; i <= n; i++) { const y = a.h[(j * (PNX - 1) + q * st) * PNX + i * st]; pos[v++] = i * st * PSTEP; pos[v++] = y; pos[v++] = -q * st * PSTEP; lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    for (const r of ring) { pos[v++] = pos[r * 3]; pos[v++] = pos[r * 3 + 1] - 0.12 * st - 0.05; pos[v++] = pos[r * 3 + 2]; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(this.index[l]); g.boundingBox = new THREE.Box3(new THREE.Vector3(0, lo - 1, -PW), new THREE.Vector3(PW, hi, 0)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere()); return g;
+  }
   makeIndex(n) {                                   // grid plus a skirt ring that hides cracks between levels
     const w = n + 1, a = [], skirt = w * w;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * w + i; a.push(o, o + 1, o + w, o + 1, o + w + 1, o + w); }
@@ -205,13 +241,15 @@ export class SnowField {
     const st = LODS[l], n = CH / st, w = n + 1, ring = this.ring(n), pos = new Float32Array((w * w + ring.length) * 3), H = this.T.h;
     let lo = 1e9, hi = -1e9, v = 0;
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
-      const y = H[(c.cz * CH + j * st) * NX + c.cx * CH + i * st]; pos[v++] = i * st; pos[v++] = y; pos[v++] = -j * st; lo = Math.min(lo, y); hi = Math.max(hi, y);
+      let y = H[(c.cz * CH + j * st) * NX + c.cx * CH + i * st]; if (l < 3 && this.under(c.cx * CH + i * st - HALF, c.cz * CH + j * st, st)) y -= 1.6; pos[v++] = i * st; pos[v++] = y; pos[v++] = -j * st; lo = Math.min(lo, y); hi = Math.max(hi, y);
     }
     for (const r of ring) { pos[v++] = pos[r * 3]; pos[v++] = pos[r * 3 + 1] - st * 0.9 - 0.3; pos[v++] = pos[r * 3 + 2]; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(this.index[l]);
     g.boundingBox = new THREE.Box3(new THREE.Vector3(0, lo - 8, -CH), new THREE.Vector3(CH, hi, 0)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
     return c.geo[l] = g;
   }
+  /** True well inside a fine tile, by at least one cell, so that no lowered triangle reaches past its edge. */
+  under(x, s, st) { return this.T.patches.some((a) => x >= a.x0 + st && x <= a.x0 + PW - st && s >= a.s0 + st && s <= a.s0 + PL - st); }
   buildRow(cz) {
     const st = 8, nx = WIDTH / st, nz = CH / st, w = nx + 1, pos = [], idx = [], H = this.T.h; let lo = 1e9, hi = -1e9;
     for (let j = -1; j <= nz + 1; j++) for (let i = 0; i <= nx; i++) {           // first and last lines are skirts
@@ -223,6 +261,9 @@ export class SnowField {
   }
   buildAll() { for (let i = 0; i < CZ; i++) this.buildRow(i); for (const c of this.chunks) for (let l = 0; l < LODS.length; l++) this.build(c, l); }
   update(x, z) {
+    for (const t of this.tiles) {
+      const dx = Math.max(0, Math.abs(x - t.a.x0 - PW / 2) - PW / 2), dz = Math.max(0, Math.abs(z - t.m.position.z + PW / 2) - PW / 2), d = Math.hypot(dx, dz), l = d < 24 ? 0 : d < 70 ? 1 : 2; if ((t.m.visible = d < 520) && l !== t.lod) { t.lod = l; t.m.geometry = t.geo[l]; }
+    }
     this.rows.forEach((m, cz) => { m.visible = Math.max(0, Math.abs(z + (cz + 0.5) * CH) - CH / 2) >= 420; });
     for (const c of this.chunks) {
       if ((c.m.visible = !this.rows[c.cz].visible) === false) continue;
@@ -241,6 +282,7 @@ export function jumpPaint(T) {
     for (let a = 0; a < ns; a++) for (let i = 0; i < nx; i++) { const o = b + a * (nx + 1) + i; idx.push(o, o + 1, o + nx + 1, o + 1, o + nx + 2, o + nx + 1); }
   };
   for (const j of ALL_JUMPS) { const h = j.half - 0.6; bar(j, -0.75, -0.35, -h, h); for (const e of [-1, 1]) { bar(j, -j.len * 0.8, -0.8, e * h - 0.14, e * h + 0.14); bar(j, 1.6, j.table, e * h - 0.1, e * h + 0.1); } for (let x = -h; x < h - 0.8; x += 2) bar(j, j.table - 0.2, j.table + 0.15, x, x + 1); }
+  for (const r of MOGULS) for (const q of r.jumps) { const j = { ...q, cx: r.x }; bar(j, -0.6, -0.25, -4.6, 4.6); for (const e of [-1, 1]) bar(j, -j.len, -0.6, e * 4.6 - 0.12, e * 4.6 + 0.12); for (const u of [5, 8, 11]) if (u < j.land) for (let x = -4.4; x < 4; x += 1.8) bar(j, u, u + 0.2, x, x + 0.9); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x1f62d8, transparent: true, opacity: 0.62, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
 }

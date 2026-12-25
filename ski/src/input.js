@@ -65,7 +65,7 @@ export class Input {
       v.set(0, 0, POLE).applyQuaternion(h.quat).add(h.pos); h.tip = h.tip ?? new THREE.Vector3(); h.tipVel = h.tipVel ?? new THREE.Vector3();
       if (h.tipPrev) h.tipVel.lerp(X.copy(v).sub(h.tipPrev).multiplyScalar(inv), Math.min(1, dt * 40)); else h.tipPrev = new THREE.Vector3(); h.tipPrev.copy(v);
       h.tip.copy(v).applyMatrix4(toWorld); const clear = h.tip.y - ground(h.tip.x, h.tip.z); h.clear = clear;
-      if (clear > 0.07 && h.vel.y > -0.5) h.armed = true;
+      if ((clear > 0.07 && h.vel.y > -0.5) || h.vel.y > 0.3) h.armed = true;
       const touch = clear < 0.02 && h.tipVel.y < -0.45, jab = h.vel.y < -1.15, trig = now.trig && !was.trig;
       if (riding && !this.air && !this.nearLip && h.cool <= 0 && ((h.armed && (touch || jab)) || trig)) {
         h.armed = false; h.cool = 0.3; h.anim = 0; const sp = Math.max(-h.tipVel.y, -h.vel.y * 1.3);

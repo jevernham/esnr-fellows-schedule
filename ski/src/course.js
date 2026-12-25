@@ -1,6 +1,7 @@
 // The mountain: a heightfield 384 m wide and 3072 m long, sampled at 1 m.
 // Course distance s runs downhill along world -Z (s = -z). x is lateral, y is up.
 import { noise, fbm, clamp, lerp, smooth, mulberry } from './noise.js';
+import { MOGULS, PW, PL, PSTEP, PNX, PNS, runRow, runFloor, runMask, runGroom, bumpHeight, inMoguls } from './moguls.js';
 
 export const WIDTH = 384, LENGTH = 3072, HALF = WIDTH / 2;
 export const NX = WIDTH + 1, NS = LENGTH + 1;
@@ -122,6 +123,7 @@ export function rowParams(s) {
     flat: Math.max(1 - smooth(20, 70, s), smooth(2930, 2970, s)),
     free: smooth(FREE.s0 - 25, FREE.s0, s) * (1 - smooth(FREE.s1, FREE.s1 + 45, s)),
     freeJumps: FREE_JUMPS.filter((j) => s >= j.s - j.len - 2 && s <= j.s + j.table + j.land + 2),
+    mog: MOGULS.filter((r) => s > r.s0 && s < r.s1).map((r) => runRow(r, s, profileAt(s)))[0],
     jumps: JUMPS.filter((j) => s >= j.s - j.len - 2 && s <= j.s + j.table + j.land + 2),
   };
 }
@@ -166,16 +168,38 @@ export function evalTerrain(p, x) {
       h += (f - h) * m; g2 = Math.max(groom, p.free * (1 - smooth(FREE.half - 3, FREE.half + 2, fd)));
     }
   }
+  if (p.mog) {
+    const m = runMask(p.mog, x);
+    if (m > 0) { h += (runFloor(p.mog, x) + bumpHeight(p.mog, x) - h) * m; g2 = lerp(g2, runGroom(p.mog, x), m); }
+  }
   tmp.h = h; tmp.groom = g2;
   return tmp;
 }
 
-/** Height grid with cubic interpolation, shared by physics and rendering. */
+/** Catmull-Rom patch of a height grid. Adds k * height and k * gradient (per grid cell) to `acc`. */
+const acc = { h: 0, x: 0, s: 0 };
+function cubic(H, w, fx, fs, k, grad) {
+  const i = fx | 0, j = fs | 0, u = fx - i, v = fs - j, u2 = u * u, u3 = u2 * u, v2 = v * v, v3 = v2 * v;
+  const a0 = -0.5 * u3 + u2 - 0.5 * u, a1 = 1.5 * u3 - 2.5 * u2 + 1, a2 = -1.5 * u3 + 2 * u2 + 0.5 * u, a3 = 0.5 * u3 - 0.5 * u2;
+  const b0 = -0.5 * v3 + v2 - 0.5 * v, b1 = 1.5 * v3 - 2.5 * v2 + 1, b2 = -1.5 * v3 + 2 * v2 + 0.5 * v, b3 = 0.5 * v3 - 0.5 * v2;
+  const o0 = (j - 1) * w + i - 1, o1 = o0 + w, o2 = o1 + w, o3 = o2 + w;
+  const r0 = a0 * H[o0] + a1 * H[o0 + 1] + a2 * H[o0 + 2] + a3 * H[o0 + 3], r1 = a0 * H[o1] + a1 * H[o1 + 1] + a2 * H[o1 + 2] + a3 * H[o1 + 3];
+  const r2 = a0 * H[o2] + a1 * H[o2 + 1] + a2 * H[o2 + 2] + a3 * H[o2 + 3], r3 = a0 * H[o3] + a1 * H[o3 + 1] + a2 * H[o3 + 2] + a3 * H[o3 + 3];
+  acc.h += k * (b0 * r0 + b1 * r1 + b2 * r2 + b3 * r3);
+  if (!grad) return;
+  const d0 = -1.5 * u2 + 2 * u - 0.5, d1 = 4.5 * u2 - 5 * u, d2 = -4.5 * u2 + 4 * u + 0.5, d3 = 1.5 * u2 - u, dx = (o) => d0 * H[o] + d1 * H[o + 1] + d2 * H[o + 2] + d3 * H[o + 3];
+  acc.x += k * (b0 * dx(o0) + b1 * dx(o1) + b2 * dx(o2) + b3 * dx(o3));
+  acc.s += k * ((-1.5 * v2 + 2 * v - 0.5) * r0 + (4.5 * v2 - 5 * v) * r1 + (-4.5 * v2 + 4 * v + 0.5) * r2 + (1.5 * v2 - v) * r3);
+}
+
+/** Height grid with cubic interpolation, shared by physics and rendering. The mogul runs carry a finer grid of their own. */
 export class Terrain {
   constructor() {
     this.h = new Float32Array(NX * NS);
     this.groomG = new Uint8Array(NX * NS);
     this.nextRow = 0;
+    this.patches = MOGULS.map((run) => ({ run, x0: run.x - PW / 2, s0: run.A, h: new Float32Array(PNX * PNS), b: new Float32Array(PNX * PNS) }));
+    for (const r of MOGULS) r.drop = (profileAt(r.start) - profileAt(r.finish)) / r.len - r.tilt;
   }
   /** Generate rows for up to budgetMs; returns progress 0..1. */
   step(budgetMs = Infinity) {
@@ -186,41 +210,35 @@ export class Terrain {
       this.nextRow++;
       if ((this.nextRow & 15) === 0 && performance.now() - t0 > budgetMs) break;
     }
-    return this.nextRow / NS;
+    // Fine patches: full height, and the bumps alone so that legs can take them out of the body's path.
+    const N = PNS * this.patches.length; while (this.nextRow >= NS && this.nextRow < NS + N) {
+      const k = this.nextRow - NS, a = this.patches[k / PNS | 0], j = k % PNS, s = a.s0 + j * PSTEP, q = runRow(a.run, s, profileAt(s)), o = j * PNX;
+      for (let i = 0; i < PNX; i++) { const x = a.x0 + i * PSTEP, b = bumpHeight(q, x); a.b[o + i] = b; a.h[o + i] = runFloor(q, x) + b; }
+      this.nextRow++; if ((this.nextRow & 63) === 0 && performance.now() - t0 > budgetMs) break;
+    }
+    return this.nextRow / (NS + N);
   }
+  /** The fine patch that covers a point, if any. */
+  patchAt(x, s) { for (const a of this.patches) if (x > a.x0 + 0.3 && x < a.x0 + PW - 0.3 && s > a.s0 + 0.3 && s < a.s0 + PL - 0.3) return a; return null; }
   groomAt(x, z) {
     const i = clamp(Math.round(x + HALF), 0, NX - 1), k = clamp(Math.round(-z), 0, NS - 1);
     return this.groomG[k * NX + i] / 255;
   }
   /** Height of the rendered 1 m mesh, for things that must sit exactly on it. */
   meshAt(x, z) {
+    if (this.patchAt(x, -z)) return this.sample(x, z, null);
     const fx = clamp(x + HALF, 0, NX - 1.001), fs = clamp(-z, 0, NS - 1.001), i = fx | 0, k = fs | 0, u = fx - i, v = fs - k, o = k * NX + i, H = this.h;
     return u + v <= 1 ? H[o] + u * (H[o + 1] - H[o]) + v * (H[o + NX] - H[o]) : H[o + NX + 1] + (1 - u) * (H[o + NX] - H[o + NX + 1]) + (1 - v) * (H[o + 1] - H[o + NX + 1]);
   }
   heightAt(x, z) { return this.sample(x, z, null); }
-  /** Catmull-Rom patch. If n is given it receives the unit surface normal {x,y,z}. */
-  sample(x, z, n) {
-    const fx = clamp(x + HALF, 1, NX - 2.001), fs = clamp(-z, 1, NS - 2.001);
-    const i = fx | 0, k = fs | 0, u = fx - i, v = fs - k, H = this.h;
-    const u2 = u * u, u3 = u2 * u, v2 = v * v, v3 = v2 * v;
-    const a0 = -0.5 * u3 + u2 - 0.5 * u, a1 = 1.5 * u3 - 2.5 * u2 + 1, a2 = -1.5 * u3 + 2 * u2 + 0.5 * u, a3 = 0.5 * u3 - 0.5 * u2;
-    const b0 = -0.5 * v3 + v2 - 0.5 * v, b1 = 1.5 * v3 - 2.5 * v2 + 1, b2 = -1.5 * v3 + 2 * v2 + 0.5 * v, b3 = 0.5 * v3 - 0.5 * v2;
-    let o = (k - 1) * NX + i - 1;
-    const r0 = a0 * H[o] + a1 * H[o + 1] + a2 * H[o + 2] + a3 * H[o + 3]; const o0 = o; o += NX;
-    const r1 = a0 * H[o] + a1 * H[o + 1] + a2 * H[o + 2] + a3 * H[o + 3]; o += NX;
-    const r2 = a0 * H[o] + a1 * H[o + 1] + a2 * H[o + 2] + a3 * H[o + 3]; o += NX;
-    const r3 = a0 * H[o] + a1 * H[o + 1] + a2 * H[o + 2] + a3 * H[o + 3];
-    const h = b0 * r0 + b1 * r1 + b2 * r2 + b3 * r3;
-    if (n) {
-      const d0 = -1.5 * u2 + 2 * u - 0.5, d1 = 4.5 * u2 - 5 * u, d2 = -4.5 * u2 + 4 * u + 0.5, d3 = 1.5 * u2 - u;
-      let hx = 0; o = o0;
-      const bb = [b0, b1, b2, b3];
-      for (let q = 0; q < 4; q++, o += NX) hx += bb[q] * (d0 * H[o] + d1 * H[o + 1] + d2 * H[o + 2] + d3 * H[o + 3]);
-      const hs = (-1.5 * v2 + 2 * v - 0.5) * r0 + (4.5 * v2 - 5 * v) * r1 + (-4.5 * v2 + 4 * v + 0.5) * r2 + (1.5 * v2 - v) * r3;
-      const l = 1 / Math.hypot(hx, 1, hs);              // dh/dz = -hs
-      n.x = -hx * l; n.y = l; n.z = hs * l;
-    }
-    return h;
+  /** Surface height. If n is given it receives the unit normal {x,y,z}. `absorb` takes that share of any moguls away. */
+  sample(x, z, n, absorb = 0) {
+    const a = this.patchAt(x, -z); acc.h = acc.x = acc.s = 0; let hx, hs;
+    if (a) {
+      const fx = (x - a.x0) / PSTEP, fs = (-z - a.s0) / PSTEP; cubic(a.h, PNX, fx, fs, 1, n); if (absorb) cubic(a.b, PNX, fx, fs, -absorb, n); hx = acc.x / PSTEP; hs = acc.s / PSTEP;
+    } else { cubic(this.h, NX, clamp(x + HALF, 1, NX - 2.001), clamp(-z, 1, NS - 2.001), 1, n); hx = acc.x; hs = acc.s; }
+    if (n) { const l = 1 / Math.hypot(hx, 1, hs); n.x = -hx * l; n.y = l; n.z = hs * l; }                 // dh/dz = -hs
+    return acc.h;
   }
 }
 
@@ -266,7 +284,7 @@ export function scatter(terrain) {
   for (let i = 0; i < 70; i++) { const s = 1980 + rnd() * 330, side = rnd() < 0.5 ? -1 : 1; addRock(centerX(s) + side * (21 + rnd() * 10), s, 0.6 + rnd() * 1.5); }
   for (let i = 0; i < 90; i++) { const s = 80 + rnd() * 2800; addRock(centerX(s) + (rnd() < 0.5 ? -1 : 1) * (blendAt(s, 'half') + 8 + rnd() * 60), s, 0.5 + rnd() * 1.6); }
   // The freestyle clearing is cut afterwards, so it leaves the rest of the forest exactly where it was.
-  const clear = (m) => (o) => !inFree(o.x, -o.z, m);
+  const clear = (m) => (o) => !inFree(o.x, -o.z, m) && !inMoguls(o.x, -o.z, m);
   return { trees: trees.filter(clear(5)), rocks: rocks.filter(clear(6)) };
 }
 

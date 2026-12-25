@@ -18,17 +18,17 @@ export class Skier {
   constructor(terrain, obstacles, flex) {
     this.t = terrain; this.obs = obstacles; this.flex = flex; this._nearFlex = [];
     this.p = { x: 0, y: 0, z: 0 }; this.v = { x: 0, y: 0, z: 0 }; this.n = { x: 0, y: 1, z: 0 };
-    this.input = { lean: 0, tuck: 0, brake: 0, trim: 0 }; this.free = false; this.tricks = new Tricks();
+    this.input = { lean: 0, tuck: 0, brake: 0, trim: 0 }; this.free = false; this.tricks = new Tricks(); this.mog = null;
     this.events = []; this._near = []; this._acc = 0;
     this.reset(0, 0, 0);
   }
   reset(x, z, heading = 0, speed = 0) {
-    const y = this.t.sample(x, z, this.n);
+    this.mog?.reset(-z); const y = this.t.sample(x, z, this.n, this.mog?.absorb);
     Object.assign(this.p, { x, y, z });
     const fx = Math.sin(heading), fz = -Math.cos(heading), n = this.n;
     const fy = -(fx * n.x + fz * n.z) / n.y, l = speed / Math.hypot(fx, fy, fz);
     Object.assign(this.v, { x: fx * l, y: fy * l, z: fz * l });
-    this.heading = heading; this.lean = 0; this.pivot = 0; this.pivotAge = 9; this.slip = 0; this.skid = 0;
+    this.heading = heading; this.lean = 0; this.pivot = 0; this.pivotAge = 9; this.pivotTau = 0.13; this.slip = 0; this.skid = 0;
     this.grounded = true; this.airTime = 0; this.gap = 0; this.load = 1; this.turnRate = 0; this.crashed = false;
     this.takeoff = null; this.speed = speed; this._near.length = this._nearFlex.length = 0; this._ck = 5; const k = this.tricks; k.active = false; k.q = [0, 0, 0, 1]; k.pose = null; k.w = 0; k.wind = [0, 0, 0]; k.L = [0, 0, 0]; k.revert = 0; this.powder = 0; this.prePop = 0; this.events.length = 0;
   }
@@ -37,7 +37,8 @@ export class Skier {
   /** Pole plant. side: +1 right, -1 left. strength about 0.7 to 1.2. */
   plant(side, strength = 1) {
     if (!this.grounded && this.gap > 0.4) return false;
-    const v = this.speed, fall = this.fallHeading();
+    if (this.mog) { this.emit('plant', { side, strength }); this.mog.plant(this, side); return true; }
+    const v = this.speed, fall = this.fallHeading(); this.pivotTau = 0.13;
     const step = lerp(1.1, 0.44, smooth(8, 27, v)) * strength;    // 63 deg slow, 25 deg fast
     // Rotate by one step, and at least far enough to cross the fall line, as in linked short turns.
     let target = this.heading + this.pivot + side * step;
@@ -66,7 +67,7 @@ export class Skier {
 
   update(dt) {
     this._acc = Math.min(this._acc + dt, 0.1);
-    while (this._acc >= DT) { this.stepOnce(DT); this._acc -= DT; if (this.crashed) { this._acc = 0; break; } }
+    while (this._acc >= DT) { this.stepOnce(DT); if (!this.crashed) this.mog?.step(this, DT); this._acc -= DT; if (this.crashed) { this._acc = 0; break; } }
   }
 
   stepOnce(dt) {
@@ -80,7 +81,7 @@ export class Skier {
     v.x -= v.x * drag * dt; v.z -= v.z * drag * dt; v.y -= (v.y * drag + G) * dt;
     p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
 
-    const h = this.t.sample(p.x, p.z, n);
+    const h = this.t.sample(p.x, p.z, n, this.mog?.absorb);
     this.gap = p.y - h;
     let contact = this.gap <= 0;
     // Legs extend to keep the skis on the snow over small dips, but not off a lip.
@@ -124,9 +125,9 @@ export class Skier {
     // Yaw: pivot from a plant, carve from lean, and a flat ski's drift toward the fall line.
     this.pivotAge += dt;
     let yaw = 0;
-    if (Math.abs(this.pivot) > 1e-3) { const r = this.pivot * (1 - Math.exp(-dt / 0.13)); yaw += r; this.pivot -= r; }
+    if (Math.abs(this.pivot) > 1e-3) { const r = this.pivot * (1 - Math.exp(-dt / this.pivotTau)); yaw += r; this.pivot -= r; }
     let carve = 0;
-    if (al > 0.02 && speed > 0.4) {
+    if (al > 0.02 && speed > 0.4 && !this.mog) {
       const balance = gN * Math.tan(al) / Math.max(speed, 1), sidecut = speed / (SKI.sidecut * Math.cos(al));
       carve = Math.sign(this.lean) * Math.min(balance, sidecut) * (0.35 + 0.65 * smooth(0, 5, speed));
       const off = wrapPi(this.heading - fall);
@@ -146,7 +147,7 @@ export class Skier {
 
     // Edge grip. A clean carve holds far more than a skidding ski; pivoting briefly releases the edge.
     const aslip = Math.abs(this.slip);
-    const held = lerp(1.7, lerp(0.95, 0.78, pow), smooth(0.06, 0.25, aslip));
+    const held = (this.mog ? 1.35 : 1) * lerp(1.7, lerp(0.95, 0.78, pow), smooth(0.06, 0.25, aslip));
     const release = lerp(0.35, 1, smooth(0.03, 0.2, this.pivotAge));
     const dvMax = gN * held * release * dt, dv = clamp(-vr, -dvMax, dvMax);
     // A bent, edged ski turns part of the lateral impulse into a change of direction, not heat.
@@ -155,11 +156,11 @@ export class Skier {
     this.skid += ((Math.abs(dv) / dt > 1 && aslip > 0.08 ? Math.min(1, Math.abs(vr) / 6) : 0) - this.skid) * (1 - Math.exp(-dt / 0.06));
 
     // Along-ski resistance: glide friction, ploughing in soft snow, snowplough braking.
-    const mu = lerp(0.035, 0.06, pow) + input.brake * 0.55 + input.trim + this.skid * 0.12;    // edges chatter and plough while skidding
+    const mu = lerp(0.035, 0.06, pow) + input.brake * (this.mog ? 0.12 : 0.55) + input.trim + this.skid * 0.12;    // edges chatter and plough while skidding
     let res = mu * gN + pow * (0.055 * speed + 0.0012 * speed * speed) + 0.02 * al * gN;
     res = Math.min(res * dt, Math.abs(vf));
     vf -= Math.sign(vf) * res;
-    if (input.brake > 0.5 && Math.hypot(vf, vr) < 0.25) { vf = 0; vr = 0; }
+    if (input.brake > 0.5 && !this.mog && Math.hypot(vf, vr) < 0.25) { vf = 0; vr = 0; }
     this.powder = pow;
     v.x = fx * vf + rx * vr; v.y = fy * vf + ry * vr; v.z = fz * vf + rz * vr;
   }

@@ -31,7 +31,7 @@ function skiTexture() {
 
 export class PlayerModel {
   constructor() {
-    this.group = new THREE.Group(); this.skis = []; this.hands = []; this.up = new THREE.Vector3(0, 1, 0); this.spread = 0;
+    this.group = new THREE.Group(); this.skis = []; this.hands = []; this.up = new THREE.Vector3(0, 1, 0); this.side = 0; this.sn = { x: 0, y: 1, z: 0 };
     const sg = skiGeometry(), sm = new THREE.MeshPhongMaterial({ map: skiTexture(), shininess: 90, specular: 0x556677, side: THREE.DoubleSide });
     const vm = new THREE.MeshLambertMaterial({ vertexColors: true });
     const boot = mergeColored([
@@ -54,7 +54,12 @@ export class PlayerModel {
   /** Place the skis: on the snow under the skier, or in the air around the body, turned by `rot`. */
   update(sk, dt, rot) {
     const tr = sk.tricks, fly = tr.active && rot; if (fly) this.up.lerp(V.set(0, 1, 0), 1 - Math.exp(-dt / 0.2)).normalize();
-    else { const k = 1 - Math.exp(-dt / (sk.grounded ? 0.05 : 0.5)); this.up.lerp(V.set(sk.n.x, sk.n.y, sk.n.z), k).normalize(); }
+    else {
+      const k = 1 - Math.exp(-dt / (sk.grounded ? 0.05 : 0.5)); let n = sk.n;
+      // In moguls the legs swing the skis around each bump and fold over it, while the body goes straight.
+      if (sk.mog) { const w = sk.grounded ? sk.mog.swing(-sk.p.z) : 0; this.side += (w - this.side) * (1 - Math.exp(-dt / 0.05)); if (sk.grounded) sk.t.sample(sk.p.x + this.side, sk.p.z, n = this.sn); } else this.side = 0;
+      this.up.lerp(V.set(n.x, n.y, n.z), k).normalize();
+    }
     const yaw = sk.heading + (fly ? 0 : tr.revert); N.copy(this.up); F.set(Math.sin(yaw), 0, -Math.cos(yaw)); F.addScaledVector(N, -F.dot(N)).normalize(); R.crossVectors(F, N);
     const sl = Math.sin(sk.lean) * (fly ? 0 : 1), vf = sk.v.x * F.x + sk.v.z * F.z, wedge = fly ? 0 : sk.input.brake * (vf > -1 ? 1 : 0);
     const pose = fly && tr.pose ? MOVES[tr.pose] : null, w = pose ? tr.w * tr.w * (3 - 2 * tr.w) : 0;
@@ -66,7 +71,7 @@ export class PlayerModel {
         const o = pose?.[i ? 'r' : 'l'] ?? NONE, P = R.clone().multiplyScalar(off + o[0] * w).addScaledVector(N, o[1] * w).addScaledVector(F, -o[2] * w); P.y -= COM; P.applyQuaternion(rot); x = sk.p.x + P.x; y = sk.p.y + COM + P.y; z = sk.p.z + P.z;
         Q.copy(rot).multiply(base).multiply(new THREE.Quaternion().setFromEuler(E.set(o[3] * w, o[4] * w, o[5] * w, 'YXZ')));
       } else {
-        x = sk.p.x + R.x * off + F.x * ahead; z = sk.p.z + R.z * off + F.z * ahead; const ground = Math.max(sk.t.meshAt(x, z), sk.t.heightAt(x, z));
+        x = sk.p.x + this.side + R.x * off + F.x * ahead; z = sk.p.z + R.z * off + F.z * ahead; const ground = Math.max(sk.t.meshAt(x, z), sk.t.heightAt(x, z));
         y = sk.grounded || sk.gap < 0.3 ? ground + Math.max(0, sk.gap) + 0.012 * (1 - sk.powder) : sk.p.y + R.y * off + F.y * ahead;
         Q.copy(base).multiply(new THREE.Quaternion().setFromAxisAngle(V.set(0, 1, 0), s * wedge * 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(Z, -sk.lean * 0.72 + Math.sign(sk.slip) * Math.min(0.3, Math.abs(sk.slip)) * 0.6 - s * wedge * -0.2));
       }

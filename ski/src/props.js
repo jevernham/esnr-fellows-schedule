@@ -1,5 +1,6 @@
 // Man-made things: start hut, chairlift, gates, signs, finish arena and village.
 import * as THREE from '../vendor/three.module.min.js';
+import { MOGULS } from './moguls.js';
 import { ZONES, centerX, FINISH_S, ALL_JUMPS, FREE, FREE_JUMPS } from './course.js';
 import { mulberry } from './noise.js';
 import { canvasTexture, mergeColored, xf } from './gfx.js';
@@ -99,30 +100,39 @@ export class Props {
   }
   jumpFlags() {
     const g = mergeColored([{ g: cyl(0.03, 0.03, 2.4, 6), c: '#1c222a', m: xf(0, 1, 0) }, { g: box(0.7, 1.3, 0.02), c: '#ff5a1f', m: xf(0.38, 1.5, 0) }]), at = [];
-    for (const j of ALL_JUMPS) for (const e of [-1, 1]) for (const u of [-j.len, 0]) { const x = j.cx + e * (j.half + 1.2); at.push([x, this.y(x, j.s + u), -(j.s + u), 0, e < 0 ? Math.PI : 0, 0]); }
+    for (const j of [...ALL_JUMPS, ...MOGULS.flatMap((r) => r.jumps.map((q) => ({ ...q, cx: r.x, half: 6.2 })))]) for (const e of [-1, 1]) for (const u of [-j.len, 0]) { const x = j.cx + e * (j.half + 1.2); at.push([x, this.y(x, j.s + u), -(j.s + u), 0, e < 0 ? Math.PI : 0, 0]); }
     const m = new THREE.InstancedMesh(g, this.mat, at.length); at.forEach((p, i) => { m.setMatrixAt(i, xf(...p)); this.flex.push({ x: p[0], y: p[1], z: p[2], h: 2.2, e: this.hinge(p[0], p[1], p[2], [[m, i]]) }); }); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.computeBoundingSphere(); this.group.add(m);
   }
 
   /** Gateways, edge markers and jump name boards for the freestyle run: one mesh, plus one for all the lettering. */
   freestyle() {
-    const parts = [], text = [], c = '#5a2a86', at = (x, y, s, list) => { for (const p of list) parts.push({ ...p, m: xf(x, y, -s).multiply(p.m) }); };
-    const arch = (s, w, label) => {
-      const x = FREE.x, y = this.y(x, s);
+    const parts = [], text = [], P = '#5a2a86', B = '#0f4fa8', at = (x, y, s, list) => { for (const p of list) parts.push({ ...p, m: xf(x, y, -s).multiply(p.m) }); };
+    const arch = (s, w, label, c = P, x = FREE.x) => {
+      const y = this.y(x, s);
       for (const e of [-1, 1]) this.solid('post', x, y - 1, -s, 0, 0.7, 0.7, 6.6, { ox: e * w });
       at(x, y, s, [...[-1, 1].map((e) => ({ g: box(0.7, 6, 0.7), c, m: xf(e * w, 2.6, 0) })), { g: box(w * 2 + 0.7, 1.5, 0.7), c, m: xf(0, 5.6, 0) }, { g: box(w * 2 + 0.9, 0.2, 0.95), c: '#f1f5fb', m: xf(0, 6.43, 0) }]);
-      for (const e of [1, -1]) text.push({ label, w: w * 1.2, h: 1.3, m: xf(x, y + 5.6, -s + e * 0.37, 0, e < 0 ? Math.PI : 0, 0) });
+      for (const e of [1, -1]) text.push({ label, bg: c, w: w * 1.2, h: 1.3, m: xf(x, y + 5.6, -s + e * 0.37, 0, e < 0 ? Math.PI : 0, 0) });
     };
     arch(FREE.start + 12, 7, FREE.name.toUpperCase()); arch(FREE.finish, 10, 'FINISH');
     const mk = []; for (let s = FREE.s0 + 8; s < FREE.s1; s += 20) for (const e of [-1, 1]) { const x = FREE.x + e * (FREE.half - 2); mk.push([x, this.y(x, s), -s]); } this.markers(mk, '#ff5a1f');
+    // Mogul runs: gateways, course edge poles, sponsor-style fence panels at the bottom and a judges' stand looking up the hill.
+    for (const r of MOGULS) {
+      arch(r.start + 3, 9.4, `${r.name.toUpperCase()}  ${r.level.toUpperCase()}`, B, r.x); arch(r.finish, 9.4, 'FINISH', B, r.x);
+      const ed = []; for (let s = r.start + 8; s < r.finish; s += 10) for (const e of [-1, 1]) { const x = r.x + e * 9.2; ed.push([x, this.y(x, s), -s]); } this.markers(ed, '#1f55e0');
+      for (let i = 0; i < 9; i++) for (const e of [-1, 1]) { const s = r.finish - 22 + i * 3, x = r.x + e * 11.4, y = this.y(x, s), t = -Math.atan((this.y(x, s - 1.5) - this.y(x, s + 1.5)) / 3); at(x, y, s, [{ g: box(0.05, 1, 2.9), c: i % 2 ? '#f1f5fb' : B, m: xf(0, 0.5, 0, t) }]); this.solid('net', x, y, -s, 0, 0.1, 3, 1.1, { net: true }); }
+      const s = r.finish + 9, x = r.x + 13.5, y = this.y(x, s); this.solid('building', x, y - 1, -s, 0, 5.2, 3.2, 6);
+      at(x, y, s, [...[-2.3, 2.3].flatMap((a) => [-1.3, 1.3].map((b) => ({ g: box(0.18, 4, 0.18), c: '#5b3a24', m: xf(a, 1, b) }))), { g: box(5.2, 0.2, 3.2), c: '#6d4529', m: xf(0, 2.6, 0) }, { g: box(5.2, 0.9, 0.12), c: B, m: xf(0, 3.15, -1.55) }, { g: box(5.6, 0.18, 3.8), c: '#33231a', m: xf(0, 5.2, 0, 0.1) }, { g: box(5.5, 0.35, 3.7), c: '#eef3fa', m: xf(0, 5.42, 0, 0.1) }, ...[-2.3, 2.3].map((a) => ({ g: box(0.14, 2.5, 0.14), c: '#5b3a24', m: xf(a, 3.9, -1.3) })), ...[-1.6, -0.55, 0.5, 1.55].flatMap((a, i) => [{ g: box(0.46, 0.62, 0.28), c: ['#c8321f', '#23303f', '#1f55e0', '#e8a020'][i], m: xf(a, 3.65, -0.7) }, { g: new THREE.SphereGeometry(0.15, 10, 8), c: '#e2b38f', m: xf(a, 4.13, -0.7) }])]);
+      text.push({ label: 'JUDGES', bg: B, w: 2.4, h: 0.7, m: xf(x, y + 3.15, -s - 1.62, 0, Math.PI, 0) });
+    }
     for (const j of FREE_JUMPS) {
       const s = j.s - j.len - 3, x = FREE.x + (j.x < 0 ? -1 : 1) * Math.max(17.5, Math.abs(j.x) + j.half + 3), y = this.y(x, s);
-      at(x, y, s, [...[-1.3, 1.3].map((o) => ({ g: cyl(0.05, 0.05, 2.6, 6), c: '#2c3642', m: xf(o, 1, 0) })), { g: box(3.1, 0.95, 0.07), c, m: xf(0, 2, 0) }]); this.solid('sign', x, y, -s, 0, 3.1, 0.25, 2.6);
+      at(x, y, s, [...[-1.3, 1.3].map((o) => ({ g: cyl(0.05, 0.05, 2.6, 6), c: '#2c3642', m: xf(o, 1, 0) })), { g: box(3.1, 0.95, 0.07), c: P, m: xf(0, 2, 0) }]); this.solid('sign', x, y, -s, 0, 3.1, 0.25, 2.6);
       text.push({ label: `${j.name}  ${Math.round(j.table)} m`, w: 3, h: 0.85, m: xf(x, y + 2, -s + 0.045) });
     }
     this.add(parts, 0, 0, 0);
-    const rows = [...new Set(text.map((t) => t.label))], R = Math.ceil(rows.length / 2), pos = [], nor = [], uv = [], idx = [];
-    const tex = canvasTexture(1024, 1024, (k, W, H) => { k.fillStyle = c; k.fillRect(0, 0, W, H); k.fillStyle = '#fff'; k.textAlign = 'center'; k.textBaseline = 'middle'; const h = H / R; k.font = `800 ${h * 0.55}px "Barlow Condensed","Arial Narrow",sans-serif`; rows.forEach((t, i) => k.fillText(t, W * (0.25 + 0.5 * (i % 2)), h * ((i >> 1) + 0.52), W * 0.46)); });
-    for (const t of text) { const i = rows.indexOf(t.label), g = new THREE.PlaneGeometry(t.w, t.h).applyMatrix4(t.m), b = pos.length / 3; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let q = 0; q < 4; q++) uv.push((i % 2 + g.attributes.uv.getX(q)) / 2, 1 - ((i >> 1) + 1 - g.attributes.uv.getY(q)) / R); idx.push(...[...g.index.array].map((q) => q + b)); }
+    const rows = [...new Set(text.map((t) => `${t.bg ?? P}|${t.label}`))], R = Math.ceil(rows.length / 2), pos = [], nor = [], uv = [], idx = [];
+    const tex = canvasTexture(1024, 1024, (k, W, H) => { k.fillStyle = P; k.fillRect(0, 0, W, H); k.textAlign = 'center'; k.textBaseline = 'middle'; const h = H / R; k.font = `800 ${h * 0.55}px "Barlow Condensed","Arial Narrow",sans-serif`; rows.forEach((t, i) => { k.fillStyle = t.slice(0, 7); k.fillRect(W * 0.5 * (i % 2), h * (i >> 1), W / 2, h); k.fillStyle = '#fff'; k.fillText(t.slice(8), W * (0.25 + 0.5 * (i % 2)), h * ((i >> 1) + 0.52), W * 0.46); }); });
+    for (const t of text) { const i = rows.indexOf(`${t.bg ?? P}|${t.label}`), g = new THREE.PlaneGeometry(t.w, t.h).applyMatrix4(t.m), b = pos.length / 3; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let q = 0; q < 4; q++) uv.push((i % 2 + g.attributes.uv.getX(q)) / 2, 1 - ((i >> 1) + 1 - g.attributes.uv.getY(q)) / R); idx.push(...[...g.index.array].map((q) => q + b)); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); this.group.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex })));
   }
 

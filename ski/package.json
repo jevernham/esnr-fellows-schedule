@@ -1,1 +1,1 @@
-{ "name": "fall-line-vr", "private": true, "type": "module", "scripts": { "test": "node test/physics.test.mjs && node test/input.test.mjs && node test/tricks.test.mjs" } }
+{ "name": "fall-line-vr", "private": true, "type": "module", "scripts": { "test": "node test/physics.test.mjs && node test/input.test.mjs && node test/tricks.test.mjs && node test/moguls.test.mjs" } }

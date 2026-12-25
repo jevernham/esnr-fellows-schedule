@@ -83,6 +83,8 @@ export class Sound {
   grab() { this.play('brush', 0.45, { rate: 1.5 }); }
   gate() { this.tone(880, 0.16, 0.12); this.tone(1318, 0.22, 0.1, 0.07); }
   trick(n) { [659, 784, 988, 1318].slice(0, 1 + Math.min(3, n)).forEach((f, i) => this.tone(f, 0.35, 0.11, i * 0.07)); }
+  /** One mogul turn: brighter the closer it was to the beat. */
+  turn(label) { const f = { perfect: 1175, good: 880, early: 587, late: 440 }[label]; if (f) this.tone(f, 0.09, label === 'perfect' ? 0.09 : 0.06); else this.tone(165, 0.14, 0.09, 0, 'triangle'); }
   miss() { this.tone(196, 0.25, 0.14, 0, 'triangle'); }
   beep(hi) { this.tone(hi ? 1174 : 587, hi ? 0.5 : 0.16, 0.18); }
   finish() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.6, 0.14, i * 0.12)); }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Fall Line VR</title>
-<meta name="claude:search" content="Fall Line VR is a first-person downhill skiing game that runs in the browser and in Quest headsets through WebXR. The player plants poles for sharp turns and leans for long carved arcs down one mountain with open slopes, tree glades, jumps, moguls, a powder bowl and a gully. A separate freestyle course has a line of jumps for spins, flips and grabs. Snowy alpine scenery in low sun, with keyboard and touch controls for flat screens.">
+<meta name="claude:search" content="Fall Line VR is a first-person downhill skiing game that runs in the browser and in Quest headsets through WebXR. The player plants poles for sharp turns and leans for long carved arcs down one mountain with open slopes, tree glades, jumps, moguls, a powder bowl and a gully. A separate freestyle course has a line of jumps for spins, flips and grabs. Three mogul runs, from beginner to Olympic pitch, are about timing a pole plant on every bump, with two jumps and a score for turns, air and speed. Snowy alpine scenery in low sun, with keyboard and touch controls for flat screens.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#12365c">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,7 +27,7 @@ button{font:inherit;color:#fff;border:0;border-radius:8px;cursor:pointer}
 #menu #vr{background:#fff;color:var(--navy);font-size:26px;font-weight:700;min-height:58px;justify-content:center}#menu #vr:hover{background:var(--gold)}
 button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #vrnote{margin:0;color:#cfe0f4}
-#keys,#keysFree,#stats{margin:4px 0 0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px}#keys dt,#keysFree dt,#stats dt{color:var(--gold);font-weight:600}#keys dd,#keysFree dd,#stats dd{margin:0}#stats{font-size:24px}#stats:empty{display:none}
+#keys,#keysFree,#keysMog,#stats{margin:4px 0 0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px}#keys dt,#keysFree dt,#keysMog dt,#stats dt{color:var(--gold);font-weight:600}#keys dd,#keysFree dd,#keysMog dd,#stats dd{margin:0}#stats{font-size:24px}#stats:empty{display:none}
 #hint{position:fixed;left:18px;top:14px;max-width:min(560px,calc(100vw - 420px));white-space:pre-wrap;color:#0c1c32;font-weight:600;background:rgba(255,255,255,.62);padding:4px 12px;border-radius:6px}
 #hud{position:fixed;right:14px;top:14px;width:min(360px,72vw);height:auto;pointer-events:none}
 #pads{position:fixed;inset:auto 0 0;padding:0 14px 20px;display:flex;justify-content:space-between;align-items:end;pointer-events:none;user-select:none;-webkit-user-select:none}#pads button{pointer-events:auto;min-width:78px;height:78px;border-radius:50%;background:rgba(18,54,92,.72);font-weight:600;touch-action:none}#pads div{display:flex;gap:10px}#pads div button{height:54px;min-width:64px;border-radius:12px}
@@ -44,6 +44,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
     <div data-items></div>
     <dl id="stats"></dl>
     <dl id="keys"><dt>Q / E</dt><dd>Plant left or right pole, sharp turn</dd><dt>← →</dt><dd>Lean, long carved turn</dd><dt>↑</dt><dd>Pole push</dd><dt>↓</dt><dd>Snowplow</dd><dt>Shift</dt><dd>Tuck</dd><dt>Space</dt><dd>Pop off a lip</dd><dt>Esc</dt><dd>Pause</dd></dl>
+    <dl id="keysMog" hidden><dt>Q / E</dt><dd>Left or right pole, one per bump</dd><dt>Shift</dt><dd>Crouch, run faster</dd><dt>↓</dt><dd>Slow down</dd><dt>← →</dt><dd>Hold to change line, spin in the air</dd><dt>↑ ↓</dt><dd>Flip in the air</dd><dt>Space</dt><dd>Pop off a lip</dd><dt>1 – 0</dt><dd>Grabs and ski moves in the air</dd></dl>
     <dl id="keysFree" hidden><dt>← →</dt><dd>Spin in the air, lean on the snow</dd><dt>↑ ↓</dt><dd>Front or back flip</dd><dt>Q / E</dt><dd>Roll</dd><dt>Shift</dt><dd>Tuck, rotates faster</dd><dt>1 – 5</dt><dd>Grabs: safety, mute, tail, Japan, truck driver</dd><dt>6 – 0</dt><dd>Daffy, iron cross, backscratcher, spread eagle, twister</dd><dt>Space</dt><dd>Pop off a lip</dd></dl>
   </section>
   <div id="hint" hidden></div>

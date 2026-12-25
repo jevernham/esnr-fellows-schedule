@@ -28,6 +28,15 @@ Freestyle, in the air (choose **Course: Freestyle** in the menu):
 
 Let go before landing. Actually reaching the ski with the controller during a grab scores 25% more.
 
+Moguls (choose **Course: Moguls**, then a level):
+
+| Action | Quest | Keyboard |
+| --- | --- | --- |
+| Turn around a bump | One pole plant per bump, alternating hands, as the ring closes on the pad (or that trigger) | Q / E |
+| Run faster / slower | Crouch / squeeze the grips | Shift / ↓ |
+| Change line | Hold a strong tilt | Hold ← → |
+| Tricks off the two jumps | Same as freestyle | Same as freestyle |
+
 Seated play works: the view is raised to standing height when the run starts.
 
 ## The mountain
@@ -35,6 +44,16 @@ Seated play works: the view is raised to standing height when the run starts.
 3 km long, about 1,050 m vertical: open groomer with rollers and slalom gates, tree glades, three tabletop jumps, moguls, a corniced powder bowl, a banked gully, an old-growth trail with drops, and a fast finish with one large jump.
 
 **The Airline** is a separate freestyle run through the forest: 11 jumps in 1.1 km, from 10 to 31 m, two of them with a small and a big side. Scoring rewards rotation, grab time, combinations, clean landings, landing backward and consecutive tricks; repeating a trick pays less.
+
+**The Zipper** is three mogul runs beside the main descent, each on a slope of the right pitch:
+
+| | Pitch | Length | Bumps | Turns | Perfect plant | Still counts |
+| --- | --- | --- | --- | --- | --- | --- |
+| Beginner | 17° | 176 m | 6.0 m apart | 21 | ±130 ms | ±360 ms |
+| Advanced | 24° | 215 m | 4.8 m apart, slightly uneven | 31 | ±95 ms | ±260 ms |
+| Olympic | 29° | 236 m | 4.0 m apart, ±10% | 39 | ±65 ms | ±190 ms |
+
+The Olympic layout follows published FIS figures: 235 ± 35 m, 28 ± 4°, airs about 15% from the top and 20% from the finish, scoring of 60 turns, 20 air, 20 speed, and speed points of 48 − 32 × time / pace. The pace speeds here (5.8, 7.6 and 9.8 m/s) are tuned for this game, not official values, and the kickers are much wider than real ones.
 
 ## Physics (`src/physics.js`)
 
@@ -47,9 +66,10 @@ A point mass on edged skis at 240 Hz. Nothing is scripted: airtime, speed and tu
 - Rotation in the air (`src/tricks.js`) is torque-free: the arm throw, measured as the hands' r × v about the chest, sets angular momentum about one fixed axis, and pulling the hands in lowers the moment of inertia. The throw is amplified, since arms alone could not turn a real skier over. Tilting mid-air adds or removes rotation, which is a game control and not physics.
 - **Speed and landing help** (on by default) adjusts friction on the run-in to reach the right take-off speed, and nudges rotation toward a whole number of turns. In a test of random throw strengths off the 25 m jump, about 98% land with it on and 40% with it off.
 - Buildings, signs, arches and lift towers are solid. Netting catches you. Gate poles, markers and jump flags are hinged: they bend, spring back and cost about 1% of speed.
+- Moguls (`src/moguls.js`): the legs absorb up to 86% of each bump and the skis swing around it while the body goes straight. A well-timed plant pivots the skis fast to the angle that balances the slope, so good turns hold the speed; a late or weak one pivots slowly, scrubs less and absorbs worse, so you speed up, bounce, and finally lose it. Two things are simplified: the ruts steer you back to your line, and a balance value decides when a string of bad turns becomes a fall.
 - Landings are judged on impact speed normal to the snow, so a steep landing forgives what a flat one does not.
 
-`npm test` checks these against closed-form results, rides every jump, skis the gates on lean alone, runs a full descent, feeds scripted hand motions through the controller code, rides into each kind of obstacle, and rides the freestyle course on both sides.
+`npm test` checks these against closed-form results, rides every jump, skis the gates on lean alone, runs a full descent, feeds scripted hand motions through the controller code, rides into each kind of obstacle, rides the freestyle course on both sides, and skis all three mogul runs with good, late, early, wrong and missing plants and with scripted two-handed pole strokes.
 
 ## Shadows and sound
 
